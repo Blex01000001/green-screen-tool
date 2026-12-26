@@ -1,0 +1,10 @@
+__pycache__/
+# Characters are private to the person who measured them.
+characters.json
+app/first-characters.json
+# Downloaded parts of the Windows folder
+app/python/
+app/ffmpeg.exe
+app/FFMPEG-LICENSE.txt
+*.mp4
+*.webm

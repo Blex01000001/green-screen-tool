@@ -1,0 +1,426 @@
+"""Turns green-screen videos into transparent VP9 WebM files, entirely on this computer."""
+
+import argparse
+import json
+import multiprocessing as mp
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import traceback
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import numpy as np
+
+import keyer
+
+APP = Path(__file__).resolve().parent
+CHARACTERS = APP.parent / "characters.json"
+# Used until the first save. Kept apart, so a newer version never covers what was measured here.
+FIRST_CHARACTERS = APP / "first-characters.json"
+FFMPEG = os.environ.get("KEYER_FFMPEG") or str(APP / "ffmpeg.exe")
+VIDEOS = {".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v"}
+QUIET = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin"]
+
+
+class Problem(Exception):
+    """Something the person can fix. The text is shown as it is."""
+
+
+# ---------- telling what happens ----------
+
+
+class Console:
+    """For a person who dropped videos on the BAT."""
+
+    def progress(self, stage, count, total):
+        name = "量角色的位置" if stage == "measure" else "去背中"
+        print(f"\r  {name}… 第 {count} 格            ", end="", flush=True)
+
+    def warning(self, text):
+        print(f"  注意：{text}")
+
+    def done(self, path, count, seconds):
+        print(f"\r  完成，共 {count} 格，花了 {seconds:.0f} 秒。      ")
+        print(f"  檔案：{path}")
+
+
+class Events:
+    """For a program that runs this tool: one JSON object per line."""
+
+    def send(self, event, **fields):
+        # When the program is gone this fails, which ends the work.
+        print(json.dumps({"event": event, **fields}), flush=True)
+
+    def progress(self, stage, count, total):
+        self.send("progress", stage=stage, frame=count, total=total)
+
+    def warning(self, text):
+        self.send("warning", text=text)
+
+    def done(self, path, count, seconds):
+        self.send("done", output=str(path), frames=count)
+
+
+# ---------- reading and writing videos ----------
+
+
+def probe(path):
+    """Width, height and frame rate, read from the header of a one-frame y4m."""
+    run = subprocess.run(
+        [*QUIET, "-i", str(path), "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", "yuv420p",
+         "-f", "yuv4mpegpipe", "-"],
+        stdin=subprocess.DEVNULL, capture_output=True,
+    )
+    head = run.stdout[:200].split(b"\n")[0].decode("ascii", "replace")
+    found = re.match(r"YUV4MPEG2 W(\d+) H(\d+) F(\d+):(\d+)", head)
+    if not found:
+        raise Problem("讀不到這個影片，檔案可能壞掉，或不是影片檔。")
+    w, h, num, den = map(int, found.groups())
+    return w, h, f"{num}/{den}"
+
+
+def length(path, rate):
+    """About how many frames the video has, or None when it does not say."""
+    run = subprocess.run(
+        [FFMPEG, "-hide_banner", "-nostdin", "-i", str(path)],
+        stdin=subprocess.DEVNULL, capture_output=True,
+    )
+    found = re.search(rb"Duration: (\d+):(\d+):(\d+\.\d+)", run.stderr)
+    if not found:
+        return None
+    hours, minutes, seconds = map(float, found.groups())
+    num, den = map(int, rate.split("/"))
+    return max(1, round((hours * 3600 + minutes * 60 + seconds) * num / den))
+
+
+def frames(path, w, h, rate, only=()):
+    reader = subprocess.Popen(
+        [*QUIET, "-i", str(path), "-map", "0:v:0", "-r", rate, *only, "-pix_fmt", "rgb24",
+         "-f", "rawvideo", "-"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    )
+    size = w * h * 3
+    try:
+        while len(data := reader.stdout.read(size)) == size:
+            yield np.frombuffer(data, np.uint8).reshape(h, w, 3)
+    finally:
+        reader.stdout.close()
+        reader.wait()
+
+
+def writer(path, size, rate):
+    return subprocess.Popen(
+        [*QUIET, "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{size[0]}x{size[1]}",
+         "-framerate", rate, "-i", "-", "-an", "-map_metadata", "-1",
+         "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuva420p",
+         "-c:v", "libvpx-vp9", "-crf", "18", "-b:v", "0", "-auto-alt-ref", "0", "-row-mt", "1",
+         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+         "-color_range", "tv", "-metadata:s:v:0", "alpha_mode=1", "-f", "webm", str(path)],
+        stdin=subprocess.PIPE,
+    )
+
+
+# ---------- work done in the helper processes ----------
+
+
+def _bounds(job):
+    return keyer.bounds(*job)
+
+
+def _cut(job):
+    return keyer.cut_out(*job)
+
+
+def in_order(pool, work, jobs, ahead):
+    """pool.imap, but with only a few frames in memory at a time."""
+    room = threading.Semaphore(ahead)
+
+    def paced():
+        for job in jobs:
+            room.acquire()
+            yield job
+
+    for result in pool.imap(work, paced()):
+        room.release()
+        yield result
+
+
+# ---------- characters ----------
+
+
+def load_characters():
+    for path in (CHARACTERS, FIRST_CHARACTERS):
+        try:
+            return json.loads(path.read_text("utf-8-sig"))
+        except FileNotFoundError:
+            continue
+        except ValueError:
+            raise Problem(
+                f"{path.name} 的內容壞了，請用記事本修好。"
+                "也可以刪掉它重新開始，但自己新增的角色要再量一次。"
+            )
+    return []
+
+
+def save_characters(characters):
+    lines = ",\n".join("  " + json.dumps(c, ensure_ascii=False) for c in characters)
+    partial = CHARACTERS.with_name(CHARACTERS.name + ".part")
+    try:
+        partial.write_text(f"[\n{lines}\n]\n", "utf-8")
+        partial.replace(CHARACTERS)
+    except OSError as error:
+        raise Problem(f"記不住角色的大小和位置，請確認工具的資料夾可以寫入。（{error}）")
+
+
+def choose(characters):
+    print("這是哪個角色的影片？\n")
+    for n, c in enumerate(characters, 1):
+        print(f"  {n}. {c['name']}")
+    print("  0. 新角色")
+    while True:
+        answer = input("\n輸入數字後按 Enter：").strip()
+        if answer.isdecimal() and int(answer) <= len(characters):
+            break
+        print("沒有這個選項，請再輸入一次。")
+    if int(answer):
+        return characters[int(answer) - 1]
+    print("\n新角色的第一支影片請用「待機」。大小和腳底位置會依這支決定，以後的動作都沿用。")
+    while True:
+        name = input("角色名稱：").strip()
+        if name and all(c["name"] != name for c in characters):
+            return {"name": name}
+        print("請輸入名稱，而且不能和現有的角色相同。")
+
+
+def new_crop(boxes, w, h):
+    """A crop around the character with room to move, and 1.25% free under the feet."""
+    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    tall = y1 - y0
+    bottom = min(h, y1 + round(tall * 0.0145))
+    top = max(0, y0 - round(tall * 0.14))
+    middle = (x0 + x1) / 2
+    half = min(max((x1 - x0) / 2 + tall * 0.1, tall * 0.58), middle, w - middle)
+    left, right = round(middle - half), round(middle + half)
+    cw, ch = (right - left) // 2 * 2, (bottom - top) // 2 * 2
+    shrink = min(1, 640 / max(cw, ch))
+    size = [max(2, round(v * shrink / 2) * 2) for v in (cw, ch)]
+    return [left, bottom - ch, cw, ch], size
+
+
+def crop_for(character, w, h):
+    """The character's crop, scaled when the video is larger or smaller than the first one."""
+    sw, sh = character["source"]
+    if abs(w / h - sw / sh) > 0.02 * sw / sh:
+        raise Problem(
+            f"這支影片是 {w}x{h}，但「{character['name']}」用的是 {sw}x{sh}，長寬比例不同，"
+            f"人物大小會對不起來。\n請用相同比例重新產生影片，"
+            f"或把它當成新角色去背，再到桌寵設定裡的「對齊動作」調整。"
+        )
+    x, y, cw, ch = character["crop"]
+    left, top = round(x * w / sw), round(y * h / sh)
+    right, bottom = min(w, round((x + cw) * w / sw)), min(h, round((y + ch) * h / sh))
+    return (left, top, right - left, bottom - top), tuple(character["size"])
+
+
+# ---------- one video ----------
+
+SAVE_FAILED = "存檔失敗。請確認磁碟還有空間，而且存檔的資料夾可以寫入。"
+
+
+def free_name(path):
+    result, n = path.with_name(f"{path.stem}-transparent.webm"), 2
+    while result.exists():
+        result, n = path.with_name(f"{path.stem}-transparent-{n}.webm"), n + 1
+    return result
+
+
+def open_video(path):
+    """Width, height, frame rate and background colour of a green-screen video."""
+    if not path.is_file():
+        raise Problem("找不到這個檔案。檔名裡如果有 & 之類的符號，請先改名再試。")
+    if path.suffix.lower() not in VIDEOS:
+        raise Problem("這不是影片檔。支援 .mp4、.webm、.mov、.mkv、.avi、.m4v。")
+    w, h, rate = probe(path)
+    first = next(iter([*frames(path, w, h, rate, ("-frames:v", "1"))]), None)
+    if first is None:
+        raise Problem("影片裡沒有畫面。")
+    background, even = keyer.background_of(first)
+    if keyer.greenness(background) < 90 or even < 0.6:
+        raise Problem(
+            "背景不是單純的綠色，無法去背。請用純綠色背景重新產生影片。"
+            f"（量到的背景顏色：{', '.join(str(int(v)) for v in background)}）"
+        )
+    return w, h, rate, background
+
+
+def measure(path, name, pool, ahead, report):
+    """A new character whose size and place come from this video."""
+    w, h, rate, background = open_video(path)
+    total = length(path, rate)
+    jobs = ((f, background) for f in frames(path, w, h, rate))
+    boxes = []
+    for count, box in enumerate(in_order(pool, _bounds, jobs, ahead), 1):
+        if box:
+            boxes.append(box)
+        if count % 5 == 0:
+            report.progress("measure", count, total)
+    if not boxes:
+        raise Problem("綠色背景裡找不到角色。")
+    crop, size = new_crop(boxes, w, h)
+    return {"name": name, "source": [w, h], "crop": crop, "size": size}
+
+
+def convert(path, result, character, pool, ahead, report):
+    w, h, rate, background = open_video(path)
+    crop, size = crop_for(character, w, h)
+    total = length(path, rate)
+
+    partial = result.with_name(result.name + ".part")
+    out = writer(partial, size, rate)
+    cut_at, faint, count, start = {}, [], 0, time.monotonic()
+    try:
+        jobs = ((f, background, crop, size) for f in frames(path, w, h, rate))
+        for picture, touches, share in in_order(pool, _cut, jobs, ahead):
+            try:
+                out.stdin.write(picture.tobytes())
+            except OSError as error:
+                raise Problem(SAVE_FAILED) from error
+            count += 1
+            faint.append(share)
+            for side in touches:
+                cut_at.setdefault(side, count)
+            if count % 5 == 0:
+                report.progress("convert", count, total)
+        try:
+            out.stdin.close()
+            if out.wait() or not count:
+                raise Problem(SAVE_FAILED)
+            partial.replace(result)
+        except OSError as error:
+            raise Problem(SAVE_FAILED) from error
+    finally:
+        if out.poll() is None:
+            out.kill()
+            out.wait()
+        partial.unlink(missing_ok=True)
+
+    num, den = map(int, rate.split("/"))
+    report.done(result, count, time.monotonic() - start)
+    for side, n in cut_at.items():
+        report.warning(
+            f"第 {(n - 1) * den / num:.1f} 秒起，角色超出範圍的{side}邊，超出的部分會被切掉。"
+        )
+    if np.mean(faint) > 0.01:
+        report.warning("角色身上有偏綠的顏色，那些地方可能變成半透明，請檢查一下。")
+
+
+def ask_for_files():
+    print("把影片拖進這個視窗，然後按 Enter：")
+    line = input().strip()
+    return [a or b for a, b in re.findall(r'"([^"]+)"|(\S+)', line)] if '"' in line else [line]
+
+
+def workers():
+    # reading and encoding need a processor too
+    return max(1, min(8, (os.cpu_count() or 2) - 1))
+
+
+def run_for_program(arguments):
+    """Converts one video for another program. See interface.md."""
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--events", action="store_true", required=True)
+    who = parser.add_mutually_exclusive_group(required=True)
+    who.add_argument("--character")
+    who.add_argument("--new-character")
+    parser.add_argument("--measure", type=Path)
+    parser.add_argument("--replace", action="store_true")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("video", type=Path)
+    options = parser.parse_args(arguments)
+
+    report = Events()
+    try:
+        characters = load_characters()
+        name = (options.character or options.new_character or "").strip()
+        known = next((c for c in characters if c["name"] == name), None)
+        if options.character is not None and known is None:
+            report.send("unknown-character", known=[c["name"] for c in characters])
+            return 1
+        if options.new_character is not None:
+            if not name:
+                raise Problem("角色名稱不能是空的。")
+            if known is not None and not options.replace:
+                report.send("known-character")
+                return 1
+        count = workers()
+        with mp.get_context("spawn").Pool(count) as pool:
+            character = known
+            if options.new_character is not None:
+                source = options.measure or options.video
+                character = measure(source, name, pool, count * 2, report)
+            convert(options.video, options.output, character, pool, count * 2, report)
+        if character is not known:
+            save_characters([c for c in characters if c is not known] + [character])
+        report.send("finished")
+        return 0
+    except Problem as problem:
+        report.send("problem", text=str(problem))
+        return 1
+
+
+def main():
+    print("綠幕影片去背工具\n")
+    paths = [Path(a).absolute() for a in (sys.argv[1:] or ask_for_files()) if a]
+    if not paths:
+        raise Problem("沒有收到影片。")
+    characters = load_characters()
+    character = choose(characters)
+    count, report = workers(), Console()
+    failed = Counter()
+    with mp.get_context("spawn").Pool(count) as pool:
+        for path in paths:
+            print(f"\n{path.name}")
+            try:
+                is_new = "crop" not in character
+                if is_new:
+                    # known only for this run until the video is finished
+                    measured = measure(path, character["name"], pool, count * 2, report)
+                convert(
+                    path, free_name(path), measured if is_new else character,
+                    pool, count * 2, report,
+                )
+            except Problem as problem:
+                print(f"\n  沒有完成：{problem}")
+                failed["n"] += 1
+                continue
+            if is_new:
+                character = measured
+                characters.append(character)
+                save_characters(characters)
+                print(f"  已記住「{character['name']}」的大小和位置，下次直接選這個角色。")
+    print(f"\n全部結束：成功 {len(paths) - failed['n']} 支，失敗 {failed['n']} 支。")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")
+    try:
+        code = run_for_program(sys.argv[1:]) if "--events" in sys.argv[1:2] else main()
+    except Problem as problem:
+        print(f"\n沒有完成：{problem}")
+        code = 1
+    except (KeyboardInterrupt, EOFError):
+        print("\n已取消。")
+        code = 1
+    except Exception:
+        traceback.print_exc()
+        print("\n工具出錯了。請把上面的文字截圖給 Claude。")
+        code = 1
+    sys.exit(code)
