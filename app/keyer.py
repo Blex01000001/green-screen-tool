@@ -1,0 +1,149 @@
+"""Cuts a character out of a green-screen frame. Works on numpy arrays only."""
+
+import numpy as np
+from PIL import Image
+from scipy.ndimage import distance_transform_edt as edt
+from scipy.ndimage import gaussian_filter, label, maximum_filter
+
+# Where generators such as Kling print their watermark, as shares of the frame: x0, y0, x1, y1.
+WATERMARKS = ((0.0, 0.0, 0.09, 0.13), (0.78, 0.89, 1.0, 1.0))
+
+
+def background_of(frame):
+    """The colour along the edges of the frame, and how evenly green it is (0 to 1)."""
+    b = max(4, min(frame.shape[:2]) // 50)
+    rim = np.concatenate(
+        [frame[:b].reshape(-1, 3), frame[:, :b].reshape(-1, 3), frame[:, -b:].reshape(-1, 3)]
+    ).astype(np.float32)
+    color = np.median(rim, 0)
+    share = float((np.abs(rim - color).max(-1) < 30).mean())
+    return color, share
+
+
+def greenness(color):
+    return float(color[1] - max(color[0], color[2]))
+
+
+def coverage(pixels, background, smooth=False):
+    """How much of each pixel is character: the raw value, and the one to use.
+
+    The video's colour is half resolution, which leaves small steps in the outline. Shrinking
+    the picture hides them. When it is not shrunk, smooth takes them out instead.
+    """
+    d = pixels[..., 1] - np.maximum(pixels[..., 0], pixels[..., 2])
+    raw = 1 - np.clip(d / greenness(background), 0, 1)
+    if smooth:
+        return raw, np.clip((gaussian_filter(raw, 0.8) - 0.20) / 0.65, 0, 1)
+    return raw, np.clip((raw - 0.10) / 0.85, 0, 1)
+
+
+def without_watermarks(alpha):
+    """Clears what stands in the watermark corners, unless it is part of the character."""
+    h, w = alpha.shape
+    zones = [
+        np.s_[int(y0 * h) : int(np.ceil(y1 * h)), int(x0 * w) : int(np.ceil(x1 * w))]
+        for x0, y0, x1, y1 in WATERMARKS
+    ]
+    if not any((alpha[z] > 0).any() for z in zones):
+        return alpha
+    pieces, _ = label(alpha > 0.1)
+    sizes = np.bincount(pieces.ravel())
+    sizes[0] = 0
+    if len(sizes) < 2:
+        return alpha
+    character = pieces == sizes.argmax()
+    alpha = alpha.copy()
+    for z in zones:
+        # next to the character itself, its soft edge has to stay
+        if not character[z].any():
+            alpha[z] = 0
+        else:
+            alpha[z][(pieces[z] > 0) & ~character[z]] = 0
+    return alpha
+
+
+def bounds(frame, background):
+    """The box around the character in the whole frame, or None when nothing is there."""
+    _, alpha = coverage(frame.astype(np.float32), background)
+    alpha = without_watermarks(alpha)
+    pieces, count = label(alpha > 0.5)
+    if count == 0:
+        return None
+    sizes = np.bincount(pieces.ravel())
+    sizes[0] = 0
+    if sizes.max() < alpha.size * 0.002:
+        return None
+    # specks of compression noise do not count
+    ys, xs = np.where(np.isin(pieces, np.where(sizes >= max(40, sizes.max() * 0.002))[0]))
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+def cut_out(frame, background, crop, size):
+    """Returns the RGBA picture, the crop sides it touches, and the share of see-through inside."""
+    x, y, w, h = crop
+    raw, a = coverage(frame.astype(np.float32), background, smooth=size[0] > 0.8 * w)
+    raw, a = (v[y : y + h, x : x + w] for v in (raw, without_watermarks(a)))
+    pixels = frame[y : y + h, x : x + w].astype(np.float32)
+
+    # take the green out of half-covered pixels
+    f = (pixels - (1 - raw[..., None]) * background) / np.maximum(raw[..., None], 0.1)
+    f = np.clip(f, 0, 255)
+    f[..., 1] = np.minimum(f[..., 1], np.maximum(f[..., 0], f[..., 2]))
+
+    # The video's colour is half resolution, so green bleeds about 3 px inwards:
+    # there, keep the brightness and take the hue from just inside the outline.
+    dist = edt(a > 0.5)
+    core = dist >= 4.5
+    far = edt(~core) if core.any() else np.full(a.shape, np.inf)
+    # Thin parts, such as strands of hair, have no such inside. Away from the thick parts
+    # their hue comes from their own middle line, or they would turn the colour of a neighbour.
+    middle = (dist >= 2.8) & (raw > 0.9) & (dist == maximum_filter(dist, 5)) & (far > 8)
+    source = core | middle
+    if source.any():
+        near, i = edt(~source, return_indices=True)
+        # single pixels of a middle line may still hold some green, so it is averaged along the line
+        weight = gaussian_filter(middle.astype(np.float32), 5)
+        line = np.stack(
+            [gaussian_filter(f[..., n] * middle, 5) / np.maximum(weight, 1e-6) for n in range(3)], -1
+        )
+        c = np.where(core[..., None], f, line)[i[0], i[1]]
+        weights = np.array([0.35, 0.3, 0.35], np.float32)
+        # at most twice as bright, or a nearly black outline would turn into a vivid colour
+        ratio = np.minimum((f @ weights) / np.maximum(c @ weights, 1), 2)
+        hue = np.clip(c * ratio[..., None], 0, 255)
+        mix = np.clip((4.5 - dist) / 1.5, 0, 1) * np.clip((60 - near) / 10, 0, 1)
+        f = f + (hue - f) * mix[..., None]
+
+    touches = sides(a, crop, frame.shape)
+    # see-through pixels well inside the outline: the character itself is greenish there
+    inside = edt(a > 0.05) >= 8
+    faint = float((inside & (a < 0.85)).sum() / max(1, inside.sum()))
+
+    if not (a >= 0.35).any():
+        return np.zeros((size[1], size[0], 4), np.uint8), touches, 0.0
+    # nearly clear pixels take the colour of the nearest solid one
+    i = edt(a < 0.35, return_distances=False, return_indices=True)
+    f = f[i[0], i[1]]
+    shrink = lambda v: np.asarray(Image.fromarray(v.astype(np.float32)).resize(size, Image.LANCZOS))
+    premultiplied = np.stack([shrink(f[..., n] * a) for n in range(3)], -1)
+    al = np.clip(shrink(a), 0, 1).copy()
+    al[al < 0.02] = 0
+    rgb = np.clip(premultiplied / np.maximum(al[..., None], 0.02), 0, 255)
+    i = edt(al < 0.1, return_distances=False, return_indices=True)
+    rgb = rgb[i[0], i[1]]
+    return np.dstack([rgb, al * 255]).round().astype(np.uint8), touches, faint
+
+
+def sides(a, crop, shape):
+    """Which edges of the crop the character reaches, so that something may be cut off."""
+    solid = a > 0.5
+    return tuple(
+        name
+        for name, line in (
+            ("左", solid[:, 0]),
+            ("右", solid[:, -1]),
+            ("上", solid[0]),
+            ("下", solid[-1]),
+        )
+        if line.sum() >= 3
+    )
