@@ -23,6 +23,8 @@ CHARACTERS = APP.parent / "characters.json"
 # Used until the first save. Kept apart, so a newer version never covers what was measured here.
 FIRST_CHARACTERS = APP / "first-characters.json"
 FFMPEG = os.environ.get("KEYER_FFMPEG") or str(APP / "ffmpeg.exe")
+# The longer side of a finished video, in pixels. Smaller ones are not enlarged.
+MAX_SIDE = 1024
 VIDEOS = {".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v"}
 QUIET = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin"]
 
@@ -208,9 +210,14 @@ def new_crop(boxes, w, h):
     half = min(max((x1 - x0) / 2 + tall * 0.1, tall * 0.58), middle, w - middle)
     left, right = round(middle - half), round(middle + half)
     cw, ch = (right - left) // 2 * 2, (bottom - top) // 2 * 2
-    shrink = min(1, 640 / max(cw, ch))
-    size = [max(2, round(v * shrink / 2) * 2) for v in (cw, ch)]
-    return [left, bottom - ch, cw, ch], size
+    return [left, bottom - ch, cw, ch]
+
+
+def finished_size(crop):
+    """The size of a character's videos. Older versions stored one, which is ignored."""
+    _, _, w, h = crop
+    shrink = min(1, MAX_SIDE / max(w, h))
+    return tuple(max(2, round(v * shrink / 2) * 2) for v in (w, h))
 
 
 def crop_for(character, w, h):
@@ -225,7 +232,7 @@ def crop_for(character, w, h):
     x, y, cw, ch = character["crop"]
     left, top = round(x * w / sw), round(y * h / sh)
     right, bottom = min(w, round((x + cw) * w / sw)), min(h, round((y + ch) * h / sh))
-    return (left, top, right - left, bottom - top), tuple(character["size"])
+    return (left, top, right - left, bottom - top), finished_size(character["crop"])
 
 
 # ---------- one video ----------
@@ -272,8 +279,7 @@ def measure(path, name, pool, ahead, report):
             report.progress("measure", count, total)
     if not boxes:
         raise Problem("綠色背景裡找不到角色。")
-    crop, size = new_crop(boxes, w, h)
-    return {"name": name, "source": [w, h], "crop": crop, "size": size}
+    return {"name": name, "source": [w, h], "crop": new_crop(boxes, w, h)}
 
 
 def convert(path, result, character, pool, ahead, report):
