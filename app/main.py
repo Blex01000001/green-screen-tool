@@ -393,6 +393,17 @@ def read_spot(value):
     )
 
 
+def read_brush(value):
+    strokes = []
+    for stroke in value["strokes"]:
+        points = tuple((float(x), float(y)) for x, y in stroke["points"])
+        size = float(stroke["size"])
+        if not points or not np.isfinite([size, *sum(points, ())]).all():
+            raise ValueError("not a line")
+        strokes.append(keyer.Stroke(int(stroke["frame"]), size, stroke.get("erase") is True, points))
+    return keyer.Brush(tuple(strokes), read_color(value.get("color")))
+
+
 def read_color(value):
     if value is None:
         return None
@@ -403,6 +414,8 @@ def read_color(value):
 def read_patch(value):
     if value["shape"] == "spot":
         return read_spot(value)
+    if value["shape"] == "brush":
+        return read_brush(value)
     if value["shape"] not in ("rectangle", "ellipse"):
         raise ValueError("unknown shape")
     box = tuple(float(value[name]) for name in ("x", "y", "width", "height"))
@@ -475,6 +488,7 @@ def adjust(path, character, report):
         crop=[x / source.width, y / source.height, w / source.width, h / source.height],
         background=[int(v) for v in background.round()],
         spots=True,
+        brush=True,
     )
     number, frame = None, None
     for line in sys.stdin.buffer:

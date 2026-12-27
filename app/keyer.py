@@ -193,6 +193,61 @@ def without_spot(frame, spot, number, background):
     return result
 
 
+class Stroke(NamedTuple):
+    """One line that was drawn by hand."""
+
+    # the only frame it is for, counted from 1
+    frame: int
+    # the width of the line, as a share of the width of the frame
+    size: float
+    # whether it takes away what the lines before it cover
+    is_eraser: bool
+    # where it goes, as shares of the whole frame: x, y
+    points: tuple
+
+
+class Brush(NamedTuple):
+    """Places that were painted by hand, frame by frame."""
+
+    strokes: tuple
+    # None for the colour of the background, which removes the area
+    color: tuple | None = None
+
+    def is_on(self, number):
+        return any(stroke.frame == number for stroke in self.strokes)
+
+
+def painted(frame, brush, number, background):
+    h, w = frame.shape[:2]
+    share = np.zeros((h, w), np.float32)
+    for stroke in brush.strokes:
+        if stroke.frame != number:
+            continue
+        radius = max(stroke.size * w / 2, 0.5)
+        line = np.zeros_like(share)
+        places = [(x * w - 0.5, y * h - 0.5) for x, y in stroke.points]
+        # A single place is a dot.
+        for (x0, y0), (x1, y1) in zip(places, places[1:] or places):
+            left, right = max(0, int(min(x0, x1) - radius - 1)), min(w, int(max(x0, x1) + radius + 3))
+            top, bottom = max(0, int(min(y0, y1) - radius - 1)), min(h, int(max(y0, y1) + radius + 3))
+            if left >= right or top >= bottom:
+                continue
+            across = np.arange(left, right, dtype=np.float32) - x0
+            down = np.arange(top, bottom, dtype=np.float32)[:, None] - y0
+            dx, dy = x1 - x0, y1 - y0
+            along = np.clip((across * dx + down * dy) / max(dx * dx + dy * dy, 1e-6), 0, 1)
+            distance = np.hypot(across - along * dx, down - along * dy)
+            area = line[top:bottom, left:right]
+            np.maximum(area, np.clip(radius + 0.5 - distance, 0, 1), out=area)
+        share = share * (1 - line) if stroke.is_eraser else np.maximum(share, line)
+    ys, xs = np.nonzero(share)
+    color = np.asarray(background if brush.color is None else brush.color, np.float32)
+    result = frame.copy()
+    below = frame[ys, xs]
+    result[ys, xs] = (below + (color - below) * share[ys, xs, None]).round().astype(np.uint8)
+    return result
+
+
 def covered(frame, patches, number, background):
     """The frame with the patches that are used at this number, the last one on top."""
     result = frame
@@ -201,6 +256,9 @@ def covered(frame, patches, number, background):
             continue
         if isinstance(patch, Spot):
             result = without_spot(result, patch, number, background)
+            continue
+        if isinstance(patch, Brush):
+            result = painted(result, patch, number, background)
             continue
         h, w = frame.shape[:2]
         x0, y0 = patch.box[0] * w, patch.box[1] * h
