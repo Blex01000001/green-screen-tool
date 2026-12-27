@@ -1,4 +1,5 @@
 import { droppedFolders, foldersOf, readClip } from './folders.js';
+import { Patches } from './patches.js';
 import { Preview } from './preview.js';
 import { LookSettings } from './look.js';
 import { SERVER_GONE, body, send } from './server.js';
@@ -7,13 +8,22 @@ const find = (id) => document.getElementById(id);
 const form = find('form');
 const clips = [];
 const look = new LookSettings(() => preview.refresh());
-const preview = new Preview(look, (clip) => {
+const patches = new Patches({
+  onChange: () => {
+    find('save').hidden = true;
+    preview.refresh();
+  },
+  showOriginal: () => preview.showOriginal(),
+  showPicture: (index) => preview.showIndex(index),
+  backgroundOf: (clip) => greens.get(clip && chosen(clip)?.[0])?.color,
+});
+const preview = new Preview(look, patches, (clip) => {
   for (const other of clips) other.row.classList.toggle('current', other === clip);
 });
 let isExporting = false;
 /** Whether the numbers and sizes allow a video. */
 let isReady = false;
-/** From the first chosen picture of a folder to whether its background is green, once known. */
+/** From the first chosen picture of a folder to what is known of its background: `green`, `color`. */
 const greens = new WeakMap();
 
 const isKeyed = () => find('keyed').checked;
@@ -165,10 +175,13 @@ function update(clip, end) {
   find('save').hidden = true;
   find('look').hidden = !isKeyed();
   find('backdrops').hidden = !isKeyed();
+  find('views').hidden = !isKeyed();
+  find('patch-green-text').textContent = isKeyed() ? '綠幕（變透明）' : '背景的顏色';
   find('format').textContent = isKeyed()
     ? '輸出透明背景的 WebM，適合疊在其他畫面上'
     : '關閉時畫面原樣接起來，輸出 MP4';
   showGreen();
+  patches.set(frames);
   preview.set(frames, rate, isKeyed());
   const shown = parts.find((part) => part.clip === clip)?.pictures?.at(end);
   if (shown) preview.hold(clip, shown);
@@ -183,8 +196,8 @@ function showGreen() {
   for (const { picture } of parts) {
     if (!greens.has(picture)) void checkGreen(picture);
   }
-  const green = parts.filter(({ picture }) => greens.get(picture) === true);
-  const others = parts.filter(({ picture }) => greens.get(picture) === false);
+  const green = parts.filter(({ picture }) => greens.get(picture)?.green === true);
+  const others = parts.filter(({ picture }) => greens.get(picture)?.green === false);
   const isBlocked = isKeyed() && others.length > 0;
   const names = others.map(({ name }) => `「${name}」`).join('');
   let text = '';
@@ -201,7 +214,8 @@ async function checkGreen(picture) {
   try {
     const { name, size } = picture.file;
     const response = await send('/green', body({ picture: { name, size } }, [picture]));
-    if (response.ok) greens.set(picture, (await response.json()).green);
+    if (response.ok) greens.set(picture, await response.json());
+    patches.render();
   } catch (error) {
     // making the video checks it again
     console.error(error);
@@ -220,6 +234,7 @@ function fileName() {
 function setExporting(value) {
   isExporting = value;
   find('fields').disabled = value;
+  find('sheet').inert = value;
   showGreen();
   find('cancel').hidden = !value;
   find('cancel').disabled = false;
@@ -250,6 +265,7 @@ async function exportVideo() {
     kind: kind(),
     rate: find('rate').valueAsNumber,
     look: look.values,
+    patches: patches.values,
     clips: parts.map((part) => ({
       name: part.name,
       pictures: part.pictures.map(({ file }) => ({ name: file.name, size: file.size })),
@@ -260,6 +276,7 @@ async function exportVideo() {
   save.hidden = true;
   summary.classList.remove('problem');
   summary.textContent = '準備中…';
+  patches.leave();
   preview.pause();
   setExporting(true);
   void showProgress(pictures.length);
