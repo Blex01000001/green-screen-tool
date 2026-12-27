@@ -3,5 +3,6 @@
   "command": ["app/python/python.exe", "-I", "app/main.py"],
   "pictures": true,
   "adjust": true,
-  "frames": true
+  "frames": true,
+  "patches": true
 }

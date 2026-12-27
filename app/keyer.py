@@ -33,6 +33,22 @@ LIMITS = {"shrink": (0, 10), "feather": (0, 5), "clear": (0, 45), "solid": (0, 3
 DEFAULT_LOOK = Look()
 
 
+class Patch(NamedTuple):
+    """An area that is covered with a colour before the background is removed."""
+
+    # whether it is the ellipse that fits into the box, and not the box itself
+    is_ellipse: bool
+    # the box, as shares of the whole frame: x, y, width, height
+    box: tuple
+    # None for the colour of the background, which removes the area
+    color: tuple | None = None
+    # the first and the last frame of each part of the video, counted from 1, or None for all of it
+    spans: tuple | None = None
+
+    def is_on(self, number):
+        return self.spans is None or any(first <= number <= last for first, last in self.spans)
+
+
 def background_of(frame):
     """The colour along the edges of the frame, and how evenly green it is (0 to 1)."""
     b = max(4, min(frame.shape[:2]) // 50)
@@ -42,6 +58,41 @@ def background_of(frame):
     color = np.median(rim, 0)
     share = float((np.abs(rim - color).max(-1) < 30).mean())
     return color, share
+
+
+def covered(frame, patches, number, background):
+    """The frame with the patches that are used at this number, the last one on top."""
+    result = frame
+    for patch in patches:
+        if not patch.is_on(number):
+            continue
+        h, w = frame.shape[:2]
+        x0, y0 = patch.box[0] * w, patch.box[1] * h
+        x1, y1 = x0 + patch.box[2] * w, y0 + patch.box[3] * h
+        left, top = max(0, int(x0)), max(0, int(y0))
+        right, bottom = min(w, int(np.ceil(x1))), min(h, int(np.ceil(y1)))
+        if left >= right or top >= bottom:
+            continue
+        across = np.arange(left, right, dtype=np.float32)
+        down = np.arange(top, bottom, dtype=np.float32)[:, None]
+        if patch.is_ellipse:
+            # about how far each pixel is inside the outline
+            rx, ry = max((x1 - x0) / 2, 0.5), max((y1 - y0) / 2, 0.5)
+            dx, dy = across + 0.5 - (x0 + x1) / 2, down + 0.5 - (y0 + y1) / 2
+            near = np.hypot(dx / rx, dy / ry)
+            slope = np.maximum(np.hypot(dx / rx**2, dy / ry**2), 1e-6)
+            share = np.clip(0.5 - near * (near - 1) / slope, 0, 1)
+        else:
+            # how much of each pixel is inside
+            share = np.clip(np.minimum(across + 1, x1) - np.maximum(across, x0), 0, 1) * np.clip(
+                np.minimum(down + 1, y1) - np.maximum(down, y0), 0, 1
+            )
+        if result is frame:
+            result = frame.copy()
+        area = result[top:bottom, left:right]
+        color = np.asarray(background if patch.color is None else patch.color, np.float32)
+        area[:] = (area + (color - area) * share[..., None]).round().astype(np.uint8)
+    return result
 
 
 def greenness(color):
