@@ -1,5 +1,6 @@
 {
   "interface": 1,
   "command": ["app/python/python.exe", "-I", "app/main.py"],
-  "pictures": true
+  "pictures": true,
+  "adjust": true
 }

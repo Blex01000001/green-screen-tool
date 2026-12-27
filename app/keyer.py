@@ -1,12 +1,36 @@
 """Cuts a character out of a green-screen frame. Works on numpy arrays only."""
 
+from typing import NamedTuple
+
 import numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt as edt
-from scipy.ndimage import gaussian_filter, label, maximum_filter
+from scipy.ndimage import gaussian_filter, label, maximum_filter, minimum_filter
 
 # Where generators such as Kling print their watermark, as shares of the frame: x0, y0, x1, y1.
 WATERMARKS = ((0.0, 0.0, 0.09, 0.13), (0.78, 0.89, 1.0, 1.0))
+
+
+class Look(NamedTuple):
+    """What a person can adjust. Lengths are in pixels."""
+
+    # how far the outline moves inwards
+    shrink: int = 0
+    # how far the outline is blurred
+    feather: float = 0
+    # in percent: pixels that are character by less than this become clear
+    clear: float = 10
+    # in percent: pixels that are background by less than this become solid
+    solid: float = 5
+    # how deep below the outline the colours are freed from green
+    despill: float = 4.5
+    # whether what stands in the watermark corners is removed
+    watermarks: bool = True
+
+
+# The smallest and the largest value of each number.
+LIMITS = {"shrink": (0, 10), "feather": (0, 5), "clear": (0, 45), "solid": (0, 30), "despill": (0, 8)}
+DEFAULT_LOOK = Look()
 
 
 def background_of(frame):
@@ -24,7 +48,7 @@ def greenness(color):
     return float(color[1] - max(color[0], color[2]))
 
 
-def coverage(pixels, background, smooth=False):
+def coverage(pixels, background, smooth=False, look=DEFAULT_LOOK):
     """How much of each pixel is character: the raw value, and the one to use.
 
     The video's colour is half resolution, which leaves small steps in the outline. Shrinking
@@ -32,9 +56,11 @@ def coverage(pixels, background, smooth=False):
     """
     d = pixels[..., 1] - np.maximum(pixels[..., 0], pixels[..., 2])
     raw = 1 - np.clip(d / greenness(background), 0, 1)
+    low, high = look.clear / 100, 1 - look.solid / 100
     if smooth:
-        return raw, np.clip((gaussian_filter(raw, 0.8) - 0.20) / 0.65, 0, 1)
-    return raw, np.clip((raw - 0.10) / 0.85, 0, 1)
+        low, high = low + 0.10, high - 0.10
+        return raw, np.clip((gaussian_filter(raw, 0.8) - low) / (high - low), 0, 1)
+    return raw, np.clip((raw - low) / (high - low), 0, 1)
 
 
 def without_watermarks(alpha):
@@ -78,11 +104,13 @@ def bounds(frame, background):
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
-def cut_out(frame, background, crop, size):
+def cut_out(frame, background, crop, size, look=DEFAULT_LOOK):
     """Returns the RGBA picture, the crop sides it touches, and the share of see-through inside."""
     x, y, w, h = crop
-    raw, a = coverage(frame.astype(np.float32), background, smooth=size[0] > 0.8 * w)
-    raw, a = (v[y : y + h, x : x + w] for v in (raw, without_watermarks(a)))
+    raw, a = coverage(frame.astype(np.float32), background, smooth=size[0] > 0.8 * w, look=look)
+    if look.watermarks:
+        a = without_watermarks(a)
+    raw, a = (v[y : y + h, x : x + w] for v in (raw, a))
     pixels = frame[y : y + h, x : x + w].astype(np.float32)
 
     # take the green out of half-covered pixels
@@ -91,9 +119,9 @@ def cut_out(frame, background, crop, size):
     f[..., 1] = np.minimum(f[..., 1], np.maximum(f[..., 0], f[..., 2]))
 
     # The video's colour is half resolution, so green bleeds about 3 px inwards:
-    # there, keep the brightness and take the hue from just inside the outline.
+    # that deep, keep the brightness and take the hue from just inside the outline.
     dist = edt(a > 0.5)
-    core = dist >= 4.5
+    core = dist >= look.despill
     far = edt(~core) if core.any() else np.full(a.shape, np.inf)
     # Thin parts, such as strands of hair, have no such inside. Away from the thick parts
     # their hue comes from their own middle line, or they would turn the colour of a neighbour.
@@ -111,7 +139,7 @@ def cut_out(frame, background, crop, size):
         # at most twice as bright, or a nearly black outline would turn into a vivid colour
         ratio = np.minimum((f @ weights) / np.maximum(c @ weights, 1), 2)
         hue = np.clip(c * ratio[..., None], 0, 255)
-        mix = np.clip((4.5 - dist) / 1.5, 0, 1) * np.clip((60 - near) / 10, 0, 1)
+        mix = np.clip((look.despill - dist) / 1.5, 0, 1) * np.clip((60 - near) / 10, 0, 1)
         f = f + (hue - f) * mix[..., None]
 
     touches = sides(a, crop, frame.shape)
@@ -129,8 +157,16 @@ def cut_out(frame, background, crop, size):
     al = np.clip(shrink(a), 0, 1).copy()
     al[al < 0.02] = 0
     rgb = np.clip(premultiplied / np.maximum(al[..., None], 0.02), 0, 255)
-    i = edt(al < 0.1, return_distances=False, return_indices=True)
-    rgb = rgb[i[0], i[1]]
+    if look.shrink:
+        al = minimum_filter(al, 2 * look.shrink + 1, mode="nearest")
+    # Clear pixels take a colour that stays visible. Any other one, such as that of an outline
+    # that was just taken away, would come back through the half resolution colour of the video.
+    if (al >= 0.1).any():
+        i = edt(al < 0.1, return_distances=False, return_indices=True)
+        rgb = rgb[i[0], i[1]]
+    if look.feather:
+        al = gaussian_filter(al, look.feather, mode="nearest")
+        al[al < 0.02] = 0
     return np.dstack([rgb, al * 255]).round().astype(np.uint8), touches, faint
 
 
