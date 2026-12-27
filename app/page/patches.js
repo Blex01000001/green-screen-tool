@@ -136,11 +136,6 @@ export class Patches {
     this.#renderOverlay();
   }
 
-  /** Waits for a click on a spot. */
-  clearSpot() {
-    if (this.#frames.length > 0) this.#setMode('spot');
-  }
-
   /** What a record keeps. Folders are numbers in `clips`, and pictures numbers in their folder. */
   toRecord(clips) {
     const places = new Map(

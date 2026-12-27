@@ -558,10 +558,6 @@ document.addEventListener('drop', (event) => {
   if (!isExporting) void addFolders(droppedFolders(event.dataTransfer));
 });
 
-find('clear-leftover').addEventListener('click', () => {
-  openTab('patch');
-  patches.clearSpot();
-});
 for (const id of ['ruler', 'film']) moveWithWheel(find(id), find('position'));
 find('rate').addEventListener('input', () => update());
 find('keyed').addEventListener('change', () => update());
