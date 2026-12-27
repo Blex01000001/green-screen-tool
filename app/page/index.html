@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="token" content="{{token}}" />
+    <title>組合影片</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="index.css" />
+    <script type="module" src="index.js"></script>
+  </head>
+  <body>
+    <main>
+      <section class="viewer" aria-label="預覽">
+        <div class="toolbar">
+          <div id="backdrops" role="radiogroup" aria-label="預覽的背景" hidden>
+            <input type="radio" name="backdrop" value="" title="透明格子" aria-label="透明格子" checked />
+            <input type="radio" name="backdrop" value="#000000" title="黑色" aria-label="黑色" />
+            <input type="radio" name="backdrop" value="#ffffff" title="白色" aria-label="白色" />
+            <input type="radio" name="backdrop" value="#808080" title="灰色" aria-label="灰色" />
+            <input type="radio" name="backdrop" value="#ff0000" title="紅色" aria-label="紅色" />
+            <input type="radio" name="backdrop" value="#0000ff" title="藍色" aria-label="藍色" />
+          </div>
+          <select id="zoom" aria-label="預覽大小">
+            <option value="">符合視窗</option>
+            <option value="1">100%</option>
+            <option value="2">200%</option>
+            <option value="4">400%</option>
+          </select>
+        </div>
+        <div id="stage" class="fitted">
+          <p id="empty">把一個或多個 PNG 資料夾拖到這裡</p>
+          <canvas id="picture" hidden></canvas>
+        </div>
+        <div class="player">
+          <button id="play" type="button" disabled>播放</button>
+          <input id="position" type="range" min="1" max="1" value="1" aria-label="目前的張數" disabled />
+          <span id="position-text"></span>
+        </div>
+        <p id="picture-name"></p>
+      </section>
+
+      <form id="form" novalidate>
+        <fieldset id="fields" class="fields">
+          <h1>組合影片</h1>
+          <section>
+            <div class="heading">
+              <h2>資料夾</h2>
+              <button id="add" type="button">加入資料夾…</button>
+            </div>
+            <input id="folder" type="file" webkitdirectory multiple hidden />
+            <p>
+              從上到下依序播放。選上一層資料夾，裡面有 PNG 的資料夾會全部加入。
+              瀏覽器會問要不要「上傳」，檔案只會留在這台電腦。
+            </p>
+            <ol id="clips"></ol>
+            <p id="add-problem" class="problem" role="alert"></p>
+          </section>
+
+          <section>
+            <h2>輸出</h2>
+            <label class="choice">
+              <input id="keyed" type="checkbox" role="switch" />
+              <span>去除綠幕<small id="format"></small></span>
+            </label>
+            <p id="green" role="status"></p>
+            <label class="line">每秒 <input id="rate" type="number" min="1" max="60" value="24" required /> 張</label>
+            <label class="line">檔名 <input id="name" type="text" maxlength="100" placeholder="組合影片" /></label>
+          </section>
+
+          <section id="look" hidden>
+            <div class="heading">
+              <h2>去背設定</h2>
+              <button id="reset" type="button">恢復預設</button>
+            </div>
+            <div id="ranges"></div>
+            <label class="choice">
+              <input id="watermarks" type="checkbox" />
+              <span>清除左上角和右下角的浮水印</span>
+            </label>
+          </section>
+        </fieldset>
+
+        <div class="bottom">
+          <p id="summary" role="status">還沒有加入資料夾。</p>
+          <progress id="progress" value="0" max="1" hidden></progress>
+          <div class="buttons">
+            <a id="save" hidden>再存一次</a>
+            <button id="cancel" type="button" hidden>取消</button>
+            <button id="export" type="submit" class="primary" disabled>輸出影片</button>
+          </div>
+        </div>
+      </form>
+    </main>
+    <div id="drop" hidden>放開就會加入</div>
+  </body>
+</html>
