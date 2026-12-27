@@ -1,19 +1,90 @@
 # green-screen-tool
 
 Turns green-screen videos of a character into transparent WebM videos (VP9 with
-alpha), entirely on the own computer. All actions of one character get the same
+alpha), entirely on your own computer. All actions of one character get the same
 size and the same place for the feet.
 
 It also joins folders of PNG files into one video, with or without a green screen.
 
-Use it in one of three ways:
+There are three ways to use it:
 
-- With [desk-pet](https://github.com/Blex01000001/desk-pet), which runs it in the
-  background for **新增角色…** and **新增動作…**, also with a folder of PNG files. See [interface.md](interface.md).
-- On its own, by dropping videos on `remove-green.bat`. See [說明.txt](說明.txt).
-- On its own, with `combine-video.bat`, which opens a page in the browser. It joins the chosen
-  pictures of several folders into an MP4, or into a transparent WebM when removing the green
-  screen is switched on.
+| | Takes | Makes | Settings |
+| --- | --- | --- | --- |
+| [desk-pet](#with-desk-pet) | A green-screen MP4 or folders of green-screen PNG files | A character or one of its actions | All, also for single frames, with a preview |
+| [`remove-green.bat`](#remove-greenbat) | Green-screen videos | A transparent WebM for each | **邊緣內縮** only |
+| [`combine-video.bat`](#combine-videobat) | Folders of PNG files | One MP4 or transparent WebM | All, the same for every picture, with a preview |
+
+This repository holds the code only. See
+[Putting the Windows folder together](#putting-the-windows-folder-together) for what
+else it needs to run. [說明.txt](說明.txt) is the guide in Chinese that comes with the
+finished folder.
+
+## With desk-pet
+
+[desk-pet](https://github.com/Blex01000001/desk-pet) runs the tool in the background
+for **新增角色…** and **新增動作…**, and asks for the folder of the tool the first time.
+Its README describes the steps. Other programs can run the tool the same way: see
+[interface.md](interface.md).
+
+## remove-green.bat
+
+1. Drop one or more videos of the same character on `remove-green.bat`.
+2. Type the number of the character, or 0 for a new one.
+3. Type how many pixels the outline should move inwards, or press Enter for none.
+
+Each result is saved beside its video, so `walk.mp4` becomes `walk-transparent.webm`.
+The original is not changed, and neither is an earlier result.
+
+The first video of a new character should show it standing still: its size and the
+place of its feet are measured there and used for all later videos.
+
+## combine-video.bat
+
+This opens a page in the browser. Keep the black window open while using it. The
+pictures are sent only to this program, on the same computer.
+
+1. Drop one or more folders on the page, or press **加入資料夾…**. Folders inside them
+   are added as well. The pictures are sorted by the numbers in their names.
+2. For each folder, choose the first and the last picture and whether to use every
+   picture or only one of every few. The arrows change the order of the folders.
+3. Set the pictures per second, 24 unless you change it, and a file name.
+4. Press **輸出影片**. The browser saves the video in its download folder.
+
+The preview plays the chosen pictures in order.
+
+**去除綠幕** is off at first, and the pictures are joined as they are into an MP4. Switch
+it on to get a transparent WebM instead. The page says when it finds a green screen,
+but never turns the switch itself. While it is on, every folder needs a green
+background, and the preview shows the result whenever it is not playing, on a color of
+your choice.
+
+All pictures have to be the same size, which the video keeps. When the width or height
+is odd, the last column or row of pixels is left out.
+
+## Settings for removing the background
+
+| Setting | What it does | Range | Usual |
+| --- | --- | --- | --- |
+| **邊緣內縮** | Moves the outline inwards, which removes a rim of leftover pixels. Too much eats thin hair | 0 to 10 pixels | 0 |
+| **邊緣柔化** | Blurs the outline, which hides jagged edges | 0 to 5 pixels | 0 |
+| **清除殘留** | Clears faint spots and haze of the background | 0 to 45% | 10% |
+| **補實角色** | Fills parts of the character that turned see-through | 0 to 30% | 5% |
+| **去綠邊範圍** | How deep below the outline green is taken out of the colors | 0 to 8 pixels | 4.5 |
+| Watermarks | Clears the top left and bottom right corners, where video generators put their mark, but keeps the character | on or off | on; off on the page |
+
+Only desk-pet can give single frames settings of their own.
+
+## What the videos need
+
+- A plain green background. The tool stops when it finds another one.
+- No bright green on the character, because it would turn see-through.
+- For `remove-green.bat` and desk-pet, the same aspect ratio for all videos of one
+  character. The empty space around it is cut off, and the longer side of the result is
+  at most 1024 pixels. Smaller videos are not enlarged.
+
+Look at the result before using it. The tool warns when the character has greenish
+parts. Except on the page, it also warns when the character moves out of the area that
+was measured, where it is cut off. It does not notice flaws in the video itself.
 
 ## Files
 
@@ -23,7 +94,9 @@ Use it in one of three ways:
 | `app/main.py` | Reads and writes videos, measures characters, talks to a person or a program |
 | `app/page.py` | Serves the page for joining folders, to this computer only, and makes its videos |
 | `app/page/` | The page itself |
-| `interface.json` | Tells desk-pet how to start the tool |
+| `interface.json` | Tells desk-pet how to start the tool and what this version can do |
+| `interface.md` | Describes how other programs run the tool |
+| `remove-green.bat`, `combine-video.bat` | Start `app/main.py` and `app/page.py` |
 
 What was measured is kept in `characters.json`, which is made at the first new
 character and is not part of this repository.
