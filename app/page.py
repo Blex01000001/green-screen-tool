@@ -1,0 +1,371 @@
+"""A page in the browser that joins folders of PNG files into one video.
+
+The page keeps the files. It sends the chosen ones only when they are needed, and only to this
+program, which listens on this computer alone.
+"""
+
+import io
+import json
+import multiprocessing as mp
+import secrets
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+import webbrowser
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import numpy as np
+from PIL import Image
+
+import keyer
+from main import QUIET, SAVE_FAILED, Problem, read_look, workers, writer
+
+PAGE = Path(__file__).resolve().parent / "page"
+FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.css": ("index.css", "text/css; charset=utf-8"),
+    **{
+        f"/{name}": (name, "text/javascript; charset=utf-8")
+        for name in ("index.js", "folders.js", "look.js", "preview.js", "server.js")
+    },
+}
+KINDS = {".mp4": "video/mp4", ".webm": "video/webm"}
+MAX_RATE = 60
+# Finished videos wait here for the browser to save them.
+FINISHED = Path(tempfile.gettempdir()) / "green-screen-tool"
+KEPT_SECONDS = 24 * 60 * 60
+
+
+class Cancelled(Exception):
+    """The person cancelled, or closed the page."""
+
+
+# ---------- what the page sends ----------
+
+
+class Body:
+    """A line of JSON, followed by the PNG files that it lists."""
+
+    def __init__(self, stream, length):
+        self.stream = stream
+        self.left = length
+
+    def read(self, size):
+        if size > self.left:
+            raise Problem("網頁送來的資料不完整，請再試一次。")
+        data = self.stream.read(size)
+        self.left -= len(data)
+        if len(data) < size:
+            raise Cancelled
+        return data
+
+    def request(self):
+        line = self.stream.readline(self.left)
+        self.left -= len(line)
+        return json.loads(line)
+
+    def picture(self, listed):
+        data = self.read(int(listed["size"]))
+        try:
+            with Image.open(io.BytesIO(data), formats=["PNG"]) as picture:
+                return np.asarray(picture.convert("RGB"))
+        except (OSError, ValueError, SyntaxError) as error:
+            raise Problem(f"讀不到圖片「{listed['name']}」，檔案可能壞掉了。") from error
+
+    def skip(self):
+        """A browser shows an answer only after it has sent everything."""
+        while self.left > 0:
+            data = self.stream.read(min(self.left, 1 << 20))
+            if not data:
+                break
+            self.left -= len(data)
+
+
+# ---------- work ----------
+
+
+def even(frame):
+    """Videos need an even width and height, so an odd last row or column is left out."""
+    h, w = frame.shape[:2]
+    return frame[: h // 2 * 2, : w // 2 * 2]
+
+
+def is_green(background, share):
+    return bool(keyer.greenness(background) >= 90 and share >= 0.6)
+
+
+def green_of(frame, clip):
+    background, share = keyer.background_of(frame)
+    if not is_green(background, share):
+        raise Problem(
+            f"「{clip}」的背景不是單純的綠色，無法去背。請關閉去除綠幕，或換成綠幕圖片。"
+        )
+    return background
+
+
+def cut_out(frame, background, look):
+    """The whole frame without its background, in its own size, and how see-through it is inside."""
+    h, w = frame.shape[:2]
+    picture, _, faint = keyer.cut_out(frame, background, (0, 0, w, h), (w, h), look)
+    return picture, faint
+
+
+def mp4_writer(path, size, rate):
+    return subprocess.Popen(
+        [*QUIET, "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}",
+         "-framerate", rate, "-i", "-", "-an",
+         "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+         "-c:v", "libx264", "-crf", "16", "-preset", "medium",
+         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+         "-color_range", "tv", "-movflags", "+faststart", "-f", "mp4", str(path)],
+        stdin=subprocess.PIPE,
+    )
+
+
+class Export:
+    """Makes one video at a time."""
+
+    def __init__(self, pool, ahead):
+        self.pool = pool
+        self.ahead = ahead
+        self.busy = threading.Lock()
+        self.cancelled = threading.Event()
+        self.count = 0
+
+    def run(self, body):
+        if not self.busy.acquire(blocking=False):
+            raise Problem("另一部影片還在輸出，請等它完成。")
+        try:
+            self.cancelled.clear()
+            self.count = 0
+            return self._make(body)
+        finally:
+            self.busy.release()
+
+    def _frames(self, body, clips, is_keyed):
+        """All pictures in order, each with the background of its folder when that is needed."""
+        first = None
+        for clip in clips:
+            background = None
+            for listed in clip["pictures"]:
+                if self.cancelled.is_set():
+                    raise Cancelled
+                frame = body.picture(listed)
+                h, w = frame.shape[:2]
+                first = first or (w, h)
+                if (w, h) != first:
+                    raise Problem(
+                        f"圖片大小不一樣：「{clip['name']}」的「{listed['name']}」是 {w}x{h}，"
+                        f"第一張是 {first[0]}x{first[1]}。"
+                    )
+                frame = even(frame)
+                if is_keyed and background is None:
+                    background = green_of(frame, clip["name"])
+                yield frame, background
+
+    def _cut(self, frames, look):
+        """Cuts out several frames at once, with only a few in memory."""
+        waiting = deque()
+        for frame, background in frames:
+            waiting.append(self.pool.apply_async(cut_out, (frame, background, look)))
+            if len(waiting) >= self.ahead:
+                yield waiting.popleft().get()
+        while waiting:
+            yield waiting.popleft().get()
+
+    def _make(self, body):
+        request = body.request()
+        kind, rate, clips = request["kind"], int(request["rate"]), request["clips"]
+        if f".{kind}" not in KINDS or not 1 <= rate <= MAX_RATE:
+            raise ValueError("unknown kind or rate")
+        is_keyed = kind == "webm"
+        frames = self._frames(body, clips, is_keyed)
+        if is_keyed:
+            pictures = self._cut(frames, read_look(request["look"]))
+        else:
+            pictures = ((frame, 0.0) for frame, _ in frames)
+
+        name = f"{secrets.token_hex(16)}.{kind}"
+        try:
+            FINISHED.mkdir(exist_ok=True)
+        except OSError as error:
+            raise Problem(SAVE_FAILED) from error
+        result, partial = FINISHED / name, FINISHED / f"{name}.part"
+        out, faint = None, []
+        try:
+            for picture, share in pictures:
+                if out is None:
+                    size = (picture.shape[1], picture.shape[0])
+                    out = (writer if is_keyed else mp4_writer)(partial, size, f"{rate}/1")
+                try:
+                    out.stdin.write(picture.tobytes())
+                except OSError as error:
+                    raise Problem(SAVE_FAILED) from error
+                faint.append(share)
+                self.count += 1
+            if out is None:
+                raise Problem("沒有選到圖片。")
+            try:
+                out.stdin.close()
+                if out.wait():
+                    raise Problem(SAVE_FAILED)
+                partial.replace(result)
+            except OSError as error:
+                raise Problem(SAVE_FAILED) from error
+        finally:
+            if out is not None and out.poll() is None:
+                out.kill()
+                out.wait()
+            partial.unlink(missing_ok=True)
+        warnings = []
+        if np.mean(faint) > 0.01:
+            warnings.append("畫面裡有偏綠的東西，那些地方可能變成半透明，請檢查一下。")
+        return {"url": f"/finished/{name}", "frames": self.count, "warnings": warnings}
+
+
+def preview(body):
+    """One finished frame as PNG. The first picture of its folder gives the background."""
+    request = body.request()
+    first, wanted = (even(body.picture(listed)) for listed in request["pictures"])
+    background = green_of(first, request["name"])
+    picture, _ = cut_out(wanted, background, read_look(request["look"]))
+    data = io.BytesIO()
+    Image.fromarray(picture).save(data, "PNG", compress_level=1)
+    return data.getvalue()
+
+
+def remove_old_videos():
+    for path in FINISHED.glob("*"):
+        try:
+            if time.time() - path.stat().st_mtime > KEPT_SECONDS:
+                path.unlink()
+        except OSError:
+            # still being saved, or gone already
+            continue
+
+
+# ---------- the server ----------
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_):
+        """The window shows only what the person needs."""
+
+    def _is_ours(self):
+        """Other websites must not reach this program through the browser."""
+        return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+
+    def _start(self, status, kind, length):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.end_headers()
+
+    def _send(self, status, kind, data):
+        self._start(status, kind, len(data))
+        self.wfile.write(data)
+
+    def _json(self, status, value):
+        self._send(status, "application/json", json.dumps(value).encode("ascii"))
+
+    def do_GET(self):
+        if not self._is_ours():
+            return self._json(403, {})
+        if self.path == "/progress":
+            return self._json(200, {"count": self.server.export.count})
+        if self.path in FILES:
+            name, kind = FILES[self.path]
+            data = (PAGE / name).read_bytes().replace(b"{{token}}", self.server.token.encode())
+            return self._send(200, kind, data)
+        if self.path.startswith("/finished/"):
+            return self._finished(self.path.removeprefix("/finished/"))
+        return self._json(404, {})
+
+    def _finished(self, name):
+        # only names that are there, so that no other folder can be reached
+        path = next((p for p in FINISHED.glob("*") if p.name == name and p.suffix in KINDS), None)
+        if path is None:
+            return self._json(404, {})
+        with path.open("rb") as file:
+            self._start(200, KINDS[path.suffix], path.stat().st_size)
+            while data := file.read(1 << 20):
+                self.wfile.write(data)
+
+    def do_POST(self):
+        if not self._is_ours() or self.headers.get("X-Token") != self.server.token:
+            self.close_connection = True
+            return self._json(403, {})
+        body = Body(self.rfile, int(self.headers.get("Content-Length", 0)))
+        try:
+            status, kind, data = self._answer(body)
+            body.skip()
+            self._send(status, kind, data)
+        except ConnectionError:
+            # the page is gone
+            self.close_connection = True
+
+    def _answer(self, body):
+        status = 200
+        try:
+            if self.path == "/preview":
+                return status, "image/png", preview(body)
+            if self.path == "/green":
+                picture = body.picture(body.request()["picture"])
+                value = {"green": is_green(*keyer.background_of(picture))}
+            elif self.path == "/export":
+                value = self.server.export.run(body)
+            elif self.path == "/cancel":
+                self.server.export.cancelled.set()
+                value = {}
+            else:
+                status, value = 404, {}
+        except Problem as problem:
+            status, value = 400, {"problem": str(problem)}
+        except Cancelled:
+            status, value = 400, {"cancelled": True}
+        except ConnectionError:
+            raise
+        except Exception:
+            traceback.print_exc()
+            status, value = 500, {"problem": "工具出錯了。請把黑色視窗裡的文字截圖給 Claude。"}
+        return status, "application/json", json.dumps(value).encode("ascii")
+
+
+def main():
+    remove_old_videos()
+    count = workers()
+    with mp.get_context("spawn").Pool(count) as pool:
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        server.token = secrets.token_hex(16)
+        server.export = Export(pool, count * 2)
+        address = f"http://127.0.0.1:{server.server_port}/"
+        print("組合影片\n")
+        print(f"網頁已經在瀏覽器打開。沒有出現的話，請自己打開這個網址：\n{address}\n")
+        print("使用時請不要關閉這個視窗。用完直接關掉就好。", flush=True)
+        webbrowser.open(address)
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\n已結束。")
+    except Exception:
+        traceback.print_exc()
+        print("\n工具出錯了。請把上面的文字截圖給 Claude。")
+        sys.exit(1)

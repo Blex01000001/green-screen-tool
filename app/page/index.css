@@ -1,0 +1,406 @@
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#f6f7f9, #1f2125);
+  --surface: light-dark(#fff, #2b2e34);
+  --text: light-dark(#1b1d21, #e9eaed);
+  --muted: light-dark(#5d636e, #a3a9b4);
+  --line: light-dark(#d5d9e0, #41454d);
+  --accent: light-dark(#1f5fc4, #7fb0ff);
+  --on-accent: light-dark(#fff, #10203a);
+  --warning: light-dark(#b3261e, #ffb4ab);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 14px/1.5 system-ui, 'Microsoft JhengHei UI', sans-serif;
+}
+
+main {
+  display: flex;
+  height: 100vh;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 18px;
+}
+
+h2 {
+  font-size: 14px;
+}
+
+p,
+small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.problem {
+  color: var(--warning);
+}
+
+.problem:empty,
+#green:empty {
+  display: none;
+}
+
+button,
+select,
+input[type='text'],
+input[type='number'] {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+button:hover:enabled {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input {
+  accent-color: var(--accent);
+}
+
+input[type='number'] {
+  width: 52px;
+  padding: 4px;
+  text-align: center;
+  appearance: textfield;
+}
+
+input[type='number']::-webkit-inner-spin-button {
+  display: none;
+}
+
+input[type='number']:invalid {
+  border-color: var(--warning);
+}
+
+.viewer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px 20px;
+  border-right: 1px solid var(--line);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+#zoom {
+  margin-left: auto;
+}
+
+#backdrops {
+  display: flex;
+  gap: 8px;
+}
+
+#backdrops input {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  appearance: none;
+  cursor: pointer;
+}
+
+#backdrops input:checked {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The usual pattern for transparency, whatever the theme is. */
+#backdrops [value=''],
+#picture {
+  background: repeating-conic-gradient(#c8c8c8 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+}
+
+#stage {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+#stage.fitted {
+  overflow: hidden;
+  container-type: size;
+}
+
+#stage > * {
+  margin: auto;
+}
+
+#empty {
+  font-size: 16px;
+}
+
+/* As large as fits, in the shape of the picture, which the page fills in. */
+.fitted #picture {
+  width: min(100cqw, 100cqh * var(--ratio));
+  aspect-ratio: var(--ratio);
+}
+
+.player {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+#position {
+  flex: 1;
+  min-width: 0;
+}
+
+#position-text {
+  min-width: 7em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#picture-name {
+  min-height: 1.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+form {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 420px;
+}
+
+/* Scrolls in a low window, so that the buttons stay in view. */
+.fields {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 16px 24px;
+  border: 0;
+  overflow-y: auto;
+}
+
+.fields:disabled {
+  opacity: 0.6;
+}
+
+.fields section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#clips {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clip {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.clip.current {
+  border-color: var(--accent);
+}
+
+.clip header,
+.clip .range {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.clip strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip header button {
+  min-height: 28px;
+  padding: 2px 9px;
+}
+
+.clip .range {
+  flex-wrap: wrap;
+}
+
+.clip .range label {
+  white-space: nowrap;
+}
+
+.clip .range label:last-child {
+  margin-left: auto;
+}
+
+.choice {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.choice input {
+  margin: 0;
+}
+
+.choice small {
+  display: block;
+}
+
+.line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.line input[type='text'] {
+  flex: 1;
+  min-width: 0;
+}
+
+#ranges {
+  display: grid;
+  gap: 14px;
+}
+
+#ranges label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+}
+
+#ranges input,
+#ranges small {
+  grid-column: 1 / -1;
+}
+
+#ranges input {
+  width: 100%;
+  margin: 4px 0;
+}
+
+.bottom {
+  display: grid;
+  gap: 10px;
+  padding: 12px 24px 20px;
+  border-top: 1px solid var(--line);
+}
+
+#summary {
+  font-size: 13px;
+}
+
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.buttons {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+a {
+  color: var(--accent);
+}
+
+#drop {
+  position: fixed;
+  inset: 12px;
+  display: grid;
+  place-items: center;
+  border: 3px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--background) 85%, transparent);
+  font-size: 22px;
+  pointer-events: none;
+}
+
+@media (max-width: 860px) {
+  main {
+    flex-direction: column;
+    height: auto;
+  }
+
+  .viewer {
+    flex: none;
+    height: 60vh;
+    border-right: 0;
+  }
+
+  form {
+    width: auto;
+  }
+}
