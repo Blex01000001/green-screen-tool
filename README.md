@@ -92,7 +92,8 @@ is odd, the last column or row of pixels is left out.
 | **去綠邊範圍** | How deep below the outline green is taken out of the colors | 0 to 8 pixels | 4.5 |
 | Watermarks | Clears the top left and bottom right corners, where video generators put their mark, but keeps the character | on or off | on; off on the page |
 
-Only desk-pet can give single frames settings of their own.
+Only desk-pet can give single frames settings of their own, and paint over places by hand,
+frame by frame, with **筆刷**.
 
 ## What the videos need
 

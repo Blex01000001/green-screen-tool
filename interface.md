@@ -117,3 +117,16 @@ The answer goes into the patch as it is, and points can be left out or added:
 
 In each of these frames, the connected area of that colour around the point is covered,
 and one pixel around it.
+
+## Painting by hand
+
+What cannot be told apart by its colour can be painted over, frame by frame. This is a
+patch as well, and `"brush": true` in `interface.json` and in `adjust` announces it:
+
+    {"shape": "brush", "color": null, "strokes": [
+      {"frame": 96, "size": 0.012, "erase": false, "points": [[0.43, 0.51], [0.44, 0.53]]}]}
+
+Each stroke is a line with round ends through its points, or a dot when there is only one,
+and is used for its own frame only. `size` is the width of the line as a share of the
+width of the frame. With `"erase": true`, a stroke takes away what the strokes before it
+in the same patch cover, so the picture shows again.
