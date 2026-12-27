@@ -34,6 +34,7 @@ FILES = {
         f"/{name}": (name, "text/javascript; charset=utf-8")
         for name in (
             "index.js", "folders.js", "look.js", "patches.js", "preview.js", "server.js", "timeline.js",
+            "wheel.js",
         )
     },
 }

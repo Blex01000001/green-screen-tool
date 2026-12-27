@@ -60,7 +60,8 @@ tab are always needed.
    **輸出影片**. The browser saves the video in its download folder.
 
 The timeline shows the folders and the covered areas. Click it to go to a picture, and
-drag a folder to change the order. Space plays and stops.
+drag a folder to change the order. The mouse wheel moves the sliders and the timeline by
+one picture. Space plays and stops.
 
 **去除綠幕** is off at first, and the pictures are joined as they are into an MP4. Switch
 it on to get a transparent WebM instead. The page says when it finds a green screen,

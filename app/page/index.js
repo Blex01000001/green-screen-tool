@@ -4,6 +4,7 @@ import { Preview } from './preview.js';
 import { LookSettings } from './look.js';
 import { SERVER_GONE, body, send } from './server.js';
 import { Timeline } from './timeline.js';
+import { moveWithWheel } from './wheel.js';
 
 const find = (id) => document.getElementById(id);
 /** The tabs, and whether each shows pictures before or after the green screen is removed. */
@@ -135,6 +136,7 @@ function addClip({ name, pictures }) {
   const look = document.createElement('div');
   look.className = 'look';
   look.append(clip.used, clip.slider);
+  moveWithWheel(look, clip.slider);
   clip.startHere = button('從這張開始', '', () => cutHere(clip, 0));
   clip.endHere = button('到這張結束', '', () => cutHere(clip, -1));
   const cuts = document.createElement('div');
@@ -453,6 +455,7 @@ document.addEventListener('drop', (event) => {
   if (!isExporting) void addFolders(droppedFolders(event.dataTransfer));
 });
 
+for (const id of ['ruler', 'film']) moveWithWheel(find(id), find('position'));
 find('rate').addEventListener('input', () => update());
 find('keyed').addEventListener('change', () => update());
 // Enter in a field would load the page again.
