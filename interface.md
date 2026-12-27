@@ -10,6 +10,14 @@ the command, relative to that folder. Add these arguments:
   - `--measure=FILE` measures this video instead of VIDEO.
   - `--replace` allows a NAME that is known already.
 
+In place of a video, a `.json` file (UTF-8) can name PNG files with a green
+background, in the order they are shown:
+
+    {"rate": 24, "pictures": ["C:\\wave\\0001.png", "C:\\wave\\0002.png"]}
+
+`rate` is a whole number of pictures per second. `"pictures": true` in
+`interface.json` tells that this version of the tool can do that.
+
 The program writes one JSON object per line to stdout, in ASCII:
 
 | event | fields |

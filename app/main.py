@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np
+from PIL import Image
 
 import keyer
 
@@ -68,7 +69,60 @@ class Events:
         self.send("done", output=str(path), frames=count)
 
 
+# ---------- reading pictures ----------
+
+
+class Pictures:
+    """PNG files that make up a video, named in a JSON file. See interface.md."""
+
+    def __init__(self, path):
+        try:
+            listed = json.loads(path.read_text("utf-8"))
+            self.files = [Path(file) for file in listed["pictures"]]
+            self.rate = f"{int(listed['rate'])}/1"
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise Problem("讀不到圖片的清單，請再試一次。") from error
+        if not self.files:
+            raise Problem("沒有選到圖片。")
+        self.total = len(self.files)
+        self.height, self.width = self._read(self.files[0]).shape[:2]
+
+    def _read(self, file):
+        try:
+            with Image.open(file) as picture:
+                return np.asarray(picture.convert("RGB"))
+        except (OSError, ValueError, SyntaxError) as error:
+            raise Problem(f"讀不到圖片「{file.name}」，檔案可能壞掉或被移走了。") from error
+
+    def frames(self):
+        for file in self.files:
+            frame = self._read(file)
+            h, w = frame.shape[:2]
+            if (w, h) != (self.width, self.height):
+                raise Problem(
+                    f"圖片大小不一樣：「{file.name}」是 {w}x{h}，"
+                    f"第一張「{self.files[0].name}」是 {self.width}x{self.height}。"
+                )
+            yield frame
+
+    def first(self):
+        return self._read(self.files[0])
+
+
 # ---------- reading and writing videos ----------
+
+
+class Video:
+    def __init__(self, path):
+        self.path = path
+        self.width, self.height, self.rate = probe(path)
+        self.total = length(path, self.rate)
+
+    def frames(self, only=()):
+        return frames(self.path, self.width, self.height, self.rate, only)
+
+    def first(self):
+        return next(iter([*self.frames(("-frames:v", "1"))]), None)
 
 
 def probe(path):
@@ -100,7 +154,7 @@ def length(path, rate):
     return max(1, round((hours * 3600 + minutes * 60 + seconds) * num / den))
 
 
-def frames(path, w, h, rate, only=()):
+def frames(path, w, h, rate, only):
     reader = subprocess.Popen(
         [*QUIET, "-i", str(path), "-map", "0:v:0", "-r", rate, *only, "-pix_fmt", "rgb24",
          "-f", "rawvideo", "-"],
@@ -225,8 +279,8 @@ def crop_for(character, w, h):
     sw, sh = character["source"]
     if abs(w / h - sw / sh) > 0.02 * sw / sh:
         raise Problem(
-            f"這支影片是 {w}x{h}，但「{character['name']}」用的是 {sw}x{sh}，長寬比例不同，"
-            f"人物大小會對不起來。\n請用相同比例重新產生影片，"
+            f"這裡的畫面是 {w}x{h}，但「{character['name']}」用的是 {sw}x{sh}，長寬比例不同，"
+            f"人物大小會對不起來。\n請用相同比例重新產生，"
             f"或把它當成新角色去背，再到桌寵設定裡的「對齊動作」調整。"
         )
     x, y, cw, ch = character["crop"]
@@ -247,51 +301,53 @@ def free_name(path):
     return result
 
 
-def open_video(path):
-    """Width, height, frame rate and background colour of a green-screen video."""
+def open_source(path):
+    """The video or the pictures at this path, and the colour of the green background."""
     if not path.is_file():
         raise Problem("找不到這個檔案。檔名裡如果有 & 之類的符號，請先改名再試。")
-    if path.suffix.lower() not in VIDEOS:
+    kind = path.suffix.lower()
+    if kind != ".json" and kind not in VIDEOS:
         raise Problem("這不是影片檔。支援 .mp4、.webm、.mov、.mkv、.avi、.m4v。")
-    w, h, rate = probe(path)
-    first = next(iter([*frames(path, w, h, rate, ("-frames:v", "1"))]), None)
+    source = Pictures(path) if kind == ".json" else Video(path)
+    first = source.first()
     if first is None:
         raise Problem("影片裡沒有畫面。")
     background, even = keyer.background_of(first)
     if keyer.greenness(background) < 90 or even < 0.6:
+        what = "圖片" if kind == ".json" else "影片"
         raise Problem(
-            "背景不是單純的綠色，無法去背。請用純綠色背景重新產生影片。"
+            f"背景不是單純的綠色，無法去背。請用純綠色背景重新產生{what}。"
             f"（量到的背景顏色：{', '.join(str(int(v)) for v in background)}）"
         )
-    return w, h, rate, background
+    return source, background
 
 
 def measure(path, name, pool, ahead, report):
     """A new character whose size and place come from this video."""
-    w, h, rate, background = open_video(path)
-    total = length(path, rate)
-    jobs = ((f, background) for f in frames(path, w, h, rate))
+    source, background = open_source(path)
+    w, h = source.width, source.height
+    jobs = ((f, background) for f in source.frames())
     boxes = []
     for count, box in enumerate(in_order(pool, _bounds, jobs, ahead), 1):
         if box:
             boxes.append(box)
         if count % 5 == 0:
-            report.progress("measure", count, total)
+            report.progress("measure", count, source.total)
     if not boxes:
         raise Problem("綠色背景裡找不到角色。")
     return {"name": name, "source": [w, h], "crop": new_crop(boxes, w, h)}
 
 
 def convert(path, result, character, pool, ahead, report):
-    w, h, rate, background = open_video(path)
-    crop, size = crop_for(character, w, h)
-    total = length(path, rate)
+    source, background = open_source(path)
+    rate = source.rate
+    crop, size = crop_for(character, source.width, source.height)
 
     partial = result.with_name(result.name + ".part")
     out = writer(partial, size, rate)
     cut_at, faint, count, start = {}, [], 0, time.monotonic()
     try:
-        jobs = ((f, background, crop, size) for f in frames(path, w, h, rate))
+        jobs = ((f, background, crop, size) for f in source.frames())
         for picture, touches, share in in_order(pool, _cut, jobs, ahead):
             try:
                 out.stdin.write(picture.tobytes())
@@ -302,7 +358,7 @@ def convert(path, result, character, pool, ahead, report):
             for side in touches:
                 cut_at.setdefault(side, count)
             if count % 5 == 0:
-                report.progress("convert", count, total)
+                report.progress("convert", count, source.total)
         try:
             out.stdin.close()
             if out.wait() or not count:

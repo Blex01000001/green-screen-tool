@@ -7,7 +7,7 @@ size and the same place for the feet.
 Use it in one of two ways:
 
 - With [desk-pet](https://github.com/Blex01000001/desk-pet), which runs it in the
-  background for **新增角色…** and **新增動作…**. See [interface.md](interface.md).
+  background for **新增角色…** and **新增動作…**, also with a folder of PNG files. See [interface.md](interface.md).
 - On its own, by dropping videos on `remove-green.bat`. See [說明.txt](說明.txt).
 
 ## Files
