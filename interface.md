@@ -130,3 +130,18 @@ Each stroke is a line with round ends through its points, or a dot when there is
 and is used for its own frame only. `size` is the width of the line as a share of the
 width of the frame. With `"erase": true`, a stroke takes away what the strokes before it
 in the same patch cover, so the picture shows again.
+
+## Reading what was measured
+
+`characters.json` in the tool's folder holds the known characters (UTF-8, perhaps with a
+byte order mark). Until the tool measures one, it is missing, and
+`app/first-characters.json` is used if that is there.
+
+    [{"name": "Puppy", "source": [1024, 1024], "crop": [40, 30, 950, 980]}]
+
+- `source` is the width and height of the video that was measured.
+- `crop` is the part `[x, y, width, height]` of it that finished videos show, in pixels.
+
+`combine-video.bat` never crops. With this, a program can show its transparent videos at
+the same size and place as those that were cropped. Only read these files: the tool
+writes them.
