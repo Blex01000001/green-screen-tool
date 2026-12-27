@@ -33,6 +33,8 @@ export class Preview {
   /** Pixels on the screen for one of the picture. Null while it fits the window. */
   #zoom = null;
   #request = new AbortController();
+  /** What the program finished and the canvas shows: `picture`, `isKeyed`. Null for a plain picture. */
+  #finished = null;
 
   constructor(look, patches, onFrame) {
     this.#look = look;
@@ -180,24 +182,27 @@ export class Preview {
     }
     const isResult = document.querySelector('[name="view"]:checked').value === 'result';
     this.#describe(this.#isKeyed && isResult && !isUnused ? '（播放時顯示原圖，暫停時顯示去背結果）' : '');
+    const needsProgram = this.#isKeyed ? isResult : this.#patches.needsProgram(index);
+    const isFinished = needsProgram && !this.#isPlaying && !isUnused;
+    // The finished picture stays until the new one is there. Otherwise it would flash.
+    const isSame =
+      this.#finished?.picture === frame.picture && this.#finished.isKeyed === this.#isKeyed;
+    if (!isFinished || !isSame) this.#showPlain(frame);
+    if (isFinished) this.#timer = setTimeout(() => this.#showFinished(frame, index), CALM);
+  }
+
+  #showPlain(frame) {
+    this.#finished = null;
+    this.#patches.setResult(false);
     const bitmap = this.#bitmap(frame.picture);
     if (bitmap instanceof ImageBitmap) {
       this.#draw(frame, bitmap);
-    } else {
-      bitmap.then((loaded) => {
-        // a keyed picture may be there already
-        const isCurrent = this.#current === frame;
-        if (isCurrent && loaded && this.#canvas.dataset.keyed !== String(index)) {
-          this.#draw(frame, loaded);
-        }
-      });
+      return;
     }
-    this.#canvas.dataset.keyed = '';
-    this.#patches.setResult(false);
-    const isFinished = this.#isKeyed ? isResult : this.#patches.hasSpot(index);
-    if (isFinished && !this.#isPlaying && !isUnused) {
-      this.#timer = setTimeout(() => this.#showFinished(frame, index), CALM);
-    }
+    bitmap.then((loaded) => {
+      // a finished picture may be there already
+      if (this.#current === frame && loaded && this.#finished === null) this.#draw(frame, loaded);
+    });
   }
 
   #describe(text, isProblem = false) {
@@ -220,7 +225,7 @@ export class Preview {
     context.drawImage(image, 0, 0, width, height);
   }
 
-  /** Lets the program remove the green screen, or only clear the spots, which the page cannot do. */
+  /** Lets the program remove the green screen, or only do what the page cannot. */
   async #showFinished(frame, index) {
     this.#request = new AbortController();
     const { signal } = this.#request;
@@ -238,14 +243,17 @@ export class Preview {
       const response = await send('/preview', body(request, pictures), signal);
       if (!response.ok) {
         const { problem } = await response.json();
-        if (!signal.aborted) this.#describe(problem ?? SERVER_GONE, true);
+        if (signal.aborted) return;
+        this.#showPlain(frame);
+        this.#describe(problem ?? SERVER_GONE, true);
         return;
       }
       const image = await createImageBitmap(await response.blob());
       if (!signal.aborted) {
-        this.#canvas.dataset.keyed = String(index);
+        this.#finished = { picture: frame.picture, isKeyed };
         // The areas are covered in it already, but without a green screen they can still be moved.
         this.#patches.setResult(isKeyed);
+        this.#patches.showChanges();
         this.#draw(frame, image);
         this.#describe(isKeyed ? '去背結果' : '清除結果');
       }
@@ -253,6 +261,7 @@ export class Preview {
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
+      this.#showPlain(frame);
       this.#describe(SERVER_GONE, true);
     }
   }

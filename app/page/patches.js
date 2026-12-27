@@ -1,7 +1,7 @@
 import { SERVER_GONE, body, send } from './server.js';
 
 const AREAS = ['rectangle', 'ellipse'];
-const NAMES = { rectangle: '方形', ellipse: '橢圓形', spot: '小塊' };
+const NAMES = { rectangle: '方形', ellipse: '橢圓形', spot: '小塊', brush: '筆刷' };
 /** The sides that each handle moves: x, then y. */
 const HANDLES = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 const CURSORS = ['nwse', 'ns', 'nesw', 'ew', 'ew', 'nesw', 'ns', 'nwse'];
@@ -12,6 +12,9 @@ const HANDLE_SIZE = 9;
 const SMALL_PATCH = 4 * HANDLE_SIZE;
 /** The ring around a spot, which must not hide it. */
 const RING_RADIUS = 14;
+/** Places of a stroke that are closer to each other are left out: on the screen, in the picture. */
+const STROKE_STEP = 1.5;
+const FINE_STEP = 0.5;
 /** How far the colors of a spot may be from the one that was clicked, unless it is changed. */
 const USUAL_TOLERANCE = 70;
 
@@ -21,21 +24,34 @@ const MODES = {
   'add-ellipse': 'ellipse',
   'add-spot': 'spot',
   'spot-more': 'more',
+  'add-brush': 'brush',
+  'erase-brush': 'eraser',
   'pick-color': 'pick',
 };
+const BRUSHES = ['brush', 'eraser'];
+/** The ones that are about leftovers, which are easier to see without the background. */
+const LEFTOVER_MODES = ['spot', 'more', ...BRUSHES];
 /** The elements for each kind of patch. */
 const PANELS = {
   area: { tab: 'patch', group: '修補', hint: 'patch-hint', list: 'patch-list', tools: 'area-tools' },
-  spot: { tab: 'key', group: '去背', hint: 'spot-hint', list: 'spot-list', tools: 'spot-tools' },
+  leftover: {
+    tab: 'key',
+    group: '去背',
+    hint: 'leftover-hint',
+    list: 'leftover-list',
+    tools: 'leftover-tools',
+  },
 };
 const AREA_HINT = '蓋住固定位置上多餘的東西。原本的圖片不會被改動。';
-const KEYED_SPOT_HINT = '點一下角色身上沒去掉的小塊，例如手臂和身體之間的白塊，前後的張會一起清掉。';
-const SPOT_HINT = '沒有開啟去除綠幕時，點到的小塊會塗成背景的顏色，前後的張會一起塗。';
+const KEYED_HINT = '手臂和身體之間的白塊之類，先用點選清除，前後的張會一起清掉。抓不準的地方再用筆刷一張一張塗。';
+const UNKEYED_HINT = '沒有開啟去除綠幕時，點到和塗到的地方會變成背景的顏色。';
 const HINTS = {
   rectangle: '在畫面上拖出要蓋住的範圍，按 Esc 取消。',
   ellipse: '在畫面上拖出要蓋住的範圍，按 Esc 取消。',
   spot: '點一下沒去掉的小塊，前後的張會一起找。按 Esc 取消。',
   more: '換到漏掉的張，再點一下同一塊。按 Esc 取消。',
+  brush: '在畫面上拖曳，塗掉不要的地方。只影響這一張，按 Esc 結束。放大後按住滑鼠中鍵可以移動畫面。',
+  eraser: '在塗過頭的地方拖曳，把畫面擦回來。只影響這一張，按 Esc 結束。放大後按住滑鼠中鍵可以移動畫面。',
   pick: '在畫面上點一下要用的顏色，按 Esc 取消。',
 };
 
@@ -52,6 +68,10 @@ const fromHex = (text) => [1, 3, 5].map((index) => parseInt(text.slice(index, in
  *
  * A spot is a small area of one color that moves. It has a `target` color, a `tolerance`,
  * and `points`: from each picture where it is cleared to a place inside it, `[x, y]`.
+ *
+ * A brush is what was painted by hand. It has `strokes` in the order they were drawn, each for
+ * one `picture`, with a `size` in shares of its width, `erase`, which takes away what the
+ * strokes before it cover, and `points`, `[x, y]` as well. A single one is a dot.
  */
 export class Patches {
   #onChange;
@@ -66,7 +86,8 @@ export class Patches {
   #selected = null;
   /**
    * What the next click or drag does: an area to draw, 'pick' for a color, 'spot' for a new
-   * spot, 'more' for pictures that the selected spot lacks, or null.
+   * spot, 'more' for pictures that the selected spot lacks, 'brush' or 'eraser' to paint until
+   * something else is chosen, or null.
    */
   #mode = null;
   /** Where the pointer went down, the box at that time, and the handle or null. */
@@ -78,6 +99,12 @@ export class Patches {
   /** Whether the green screen is removed from the video. */
   #isKeyed = false;
   #isSearching = false;
+  /** The stroke that is being drawn. */
+  #stroke = null;
+  /** Strokes that the finished picture does not show yet. */
+  #fresh = [];
+  /** Where the pointer is while painting, in shares of the picture. */
+  #pointer = null;
   /** Tells what came of the last search. Empty when there is nothing to tell. */
   #note = '';
 
@@ -94,10 +121,15 @@ export class Patches {
     this.#backgroundOf = backgroundOf;
     this.#onRender = onRender;
     for (const [id, mode] of Object.entries(MODES)) {
-      find(id).addEventListener('click', () => this.#setMode(this.#mode === mode ? null : mode));
+      find(id).addEventListener('click', () => {
+        if (BRUSHES.includes(mode)) this.#takeBrush(mode);
+        this.#setMode(this.#mode === mode ? null : mode);
+      });
     }
     find('spot-drop').addEventListener('click', () => this.#keepPoints((isHere) => !isHere));
     find('spot-only').addEventListener('click', () => this.#keepPoints((isHere) => isHere));
+    find('brush-undo').addEventListener('click', () => this.#undoStroke());
+    find('brush-size').addEventListener('input', () => this.#renderFrameTools());
     find('spot-tolerance').addEventListener('input', () => this.#showTolerance());
     find('spot-tolerance').addEventListener('change', () => void this.#changeTolerance());
     for (const id of ['patch-green', 'patch-colored']) {
@@ -115,9 +147,17 @@ export class Patches {
     this.#overlay.addEventListener('pointermove', this.#onPointerMove);
     this.#overlay.addEventListener('pointerup', this.#onPointerUp);
     this.#overlay.addEventListener('pointercancel', this.#onPointerUp);
+    this.#overlay.addEventListener('pointerleave', () => {
+      this.#pointer = null;
+      if (this.#isPainting) this.#renderOverlay();
+    });
     this.#overlay.addEventListener('keydown', this.#onKeyDown);
-    document.addEventListener('keydown', ({ key }) => {
-      if (key === 'Escape') this.leave();
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') this.leave();
+      const isUndo = (event.ctrlKey || event.metaKey) && !event.shiftKey && event.key === 'z';
+      if (!isUndo || !this.#isPainting) return;
+      event.preventDefault();
+      this.#undoStroke();
     });
     // The handles have the same size on the screen at every zoom.
     new ResizeObserver(() => this.#renderOverlay()).observe(this.#canvas);
@@ -132,10 +172,14 @@ export class Patches {
 
   showIndex(index) {
     const isSameClip = this.#frames[index]?.clip === this.#frames[this.#index]?.clip;
+    if (index !== this.#index) {
+      this.#stroke = null;
+      this.#fresh = [];
+    }
     this.#index = index;
     // The list would lose clicks if it was made again for each picture while playing.
     if (isSameClip) {
-      this.#renderSpotTools();
+      this.#renderFrameTools();
       this.#renderOverlay();
     } else this.render();
   }
@@ -146,6 +190,12 @@ export class Patches {
     this.#renderOverlay();
   }
 
+  /** Has to be called when the picture in view shows all changes. */
+  showChanges() {
+    this.#fresh = [];
+    this.#renderOverlay();
+  }
+
   /** What a record keeps. Folders are numbers in `clips`, and pictures numbers in their folder. */
   toRecord(clips) {
     const places = new Map(
@@ -153,7 +203,17 @@ export class Patches {
         pictures.map((picture, index) => [picture, [clip, index + 1]]),
       ),
     );
-    return this.#patches.map(({ spans, points, ...patch }) => {
+    return this.#patches.map(({ spans, points, strokes, ...patch }) => {
+      if (patch.shape === 'brush') {
+        const listed = strokes.filter(({ picture }) => places.has(picture));
+        return {
+          ...patch,
+          strokes: listed.map(({ picture, ...stroke }) => {
+            const [clip, number] = places.get(picture);
+            return { clip, number, ...stroke };
+          }),
+        };
+      }
       if (patch.shape === 'spot') {
         const listed = [...points].filter(([picture]) => places.has(picture));
         return { ...patch, points: listed.map(([picture, at]) => [...places.get(picture), ...at]) };
@@ -175,7 +235,14 @@ export class Patches {
     this.#mode = null;
     this.#note = '';
     this.#patches = patches
-      .map(({ spans, points, ...patch }) => {
+      .map(({ spans, points, strokes, ...patch }) => {
+        if (patch.shape === 'brush') {
+          const listed = strokes.flatMap(({ clip, number, ...stroke }) => {
+            const picture = clips[clip]?.pictures[numberIn(clip, number) - 1];
+            return picture ? [{ picture, ...stroke }] : [];
+          });
+          return { ...patch, strokes: listed };
+        }
         if (patch.shape === 'spot') {
           const listed = points.flatMap(([clip, number, ...at]) => {
             const picture = clips[clip]?.pictures[numberIn(clip, number) - 1];
@@ -195,11 +262,12 @@ export class Patches {
         };
       })
       // Those that were only used in folders that are gone
-      .filter(({ spans, points }) => (points ? points.size > 0 : spans?.length !== 0));
+      .filter(({ spans, points, strokes }) => (points?.size ?? (strokes ?? spans)?.length) !== 0);
   }
 
-  hasSpot(index) {
-    return this.#patches.some((patch) => patch.shape === 'spot' && this.#isUsed(patch, index));
+  /** Whether something is cleared in this picture that only the program can show as it will be. */
+  needsProgram(index) {
+    return this.#patches.some((patch) => !isArea(patch) && this.#isUsed(patch, index));
   }
 
   /** What the timeline shows: for each patch its name, color and places in the video. */
@@ -243,11 +311,12 @@ export class Patches {
   at(index) {
     return this.#patches
       .filter((patch) => this.#isUsed(patch, index))
-      .map(({ spans, ...patch }) =>
-        patch.shape === 'spot'
-          ? { ...patch, points: [[1, ...patch.points.get(this.#frames[index].picture)]] }
-          : patch,
-      );
+      .map(({ spans, ...patch }) => {
+        const { picture } = this.#frames[index];
+        if (patch.shape === 'spot') return { ...patch, points: [[1, ...patch.points.get(picture)]] };
+        if (patch.shape === 'brush') return { ...patch, strokes: strokesIn(patch, picture, 1) };
+        return patch;
+      });
   }
 
   /** The patches for the video. */
@@ -256,6 +325,12 @@ export class Patches {
       .filter((patch) => patch.spans === null || this.#numbersOf(patch).length > 0)
       .map((patch) => {
         if (patch.shape === 'spot') return { ...patch, points: this.#pointsOf(patch) };
+        if (patch.shape === 'brush') {
+          const strokes = this.#frames.flatMap(({ picture }, index) =>
+            strokesIn(patch, picture, index + 1),
+          );
+          return { ...patch, strokes };
+        }
         const { spans, ...area } = patch;
         return { ...area, frames: spans && this.#numbersOf(patch) };
       });
@@ -268,11 +343,12 @@ export class Patches {
     );
   }
 
-  #isUsed({ spans, points }, index) {
+  #isUsed({ spans, points, strokes }, index) {
     if (spans === null) return true;
     const frame = this.#frames[index];
     if (frame === undefined) return false;
     if (points) return points.has(frame.picture);
+    if (strokes) return strokes.some(({ picture }) => picture === frame.picture);
     const number = frame.clip.pictures.indexOf(frame.picture) + 1;
     return spans.some(
       ({ clip, first, last }) => clip === frame.clip && number >= first && number <= last,
@@ -308,18 +384,63 @@ export class Patches {
   }
 
   #setMode(mode) {
+    const wasPicking = this.#mode === 'pick';
     this.#mode = mode;
     this.#note = '';
-    // What is left over can only be seen without the background.
-    if (mode === 'spot' || mode === 'more') this.#showResult();
+    this.#stroke = null;
+    if (LEFTOVER_MODES.includes(mode)) this.#showResult();
     else if (mode !== null) this.#showOriginal();
-    else this.#showSpots();
+    else if (wasPicking) this.#showLeftovers();
     this.render();
   }
 
-  /** Goes back to the picture without background after a color was picked for a spot. */
-  #showSpots() {
-    if (this.#selected?.shape === 'spot') this.#showResult();
+  /** Goes back to the picture without background after a color was picked for a leftover. */
+  #showLeftovers() {
+    if (this.#selected !== null && !isArea(this.#selected)) this.#showResult();
+  }
+
+  get #isPainting() {
+    return BRUSHES.includes(this.#mode);
+  }
+
+  /** Selects what will be painted on. Without one, the first stroke makes a new one. */
+  #takeBrush(mode) {
+    if (this.#selected?.shape === 'brush') return;
+    // The eraser needs something to erase, best of all in this picture.
+    const brushes = this.#patches.filter(({ shape }) => shape === 'brush');
+    this.#selected =
+      mode === 'eraser'
+        ? (brushes.findLast((patch) => this.#isUsed(patch, this.#index)) ?? brushes.at(-1) ?? null)
+        : null;
+  }
+
+  #endStroke() {
+    const stroke = this.#stroke;
+    this.#stroke = null;
+    this.#fresh.push(stroke);
+    if (this.#selected?.shape === 'brush') this.#selected.strokes.push(stroke);
+    else {
+      this.#selected = { shape: 'brush', color: null, strokes: [stroke] };
+      this.#patches.push(this.#selected);
+    }
+    this.#changed();
+  }
+
+  /** Takes back the last stroke in this picture. */
+  #undoStroke() {
+    const patch = this.#selected;
+    const current = this.#frames[this.#index]?.picture;
+    if (patch?.shape !== 'brush' || this.#stroke !== null) return;
+    const index = patch.strokes.findLastIndex(({ picture }) => picture === current);
+    if (index < 0) return;
+    const [stroke] = patch.strokes.splice(index, 1);
+    this.#fresh = this.#fresh.filter((other) => other !== stroke);
+    if (patch.strokes.length === 0) {
+      this.#patches = this.#patches.filter((other) => other !== patch);
+      this.#selected = null;
+      if (this.#mode === 'eraser') this.#mode = null;
+    }
+    this.#changed();
   }
 
   /** Changes the selected patch. */
@@ -463,7 +584,7 @@ export class Patches {
     this.#selected = patch;
     this.#mode = null;
     this.#note = '';
-    if (patch.shape !== 'spot') this.#showOriginal();
+    if (isArea(patch)) this.#showOriginal();
     const [first] = this.#numbersOf(patch);
     if (first !== undefined && !this.#isUsed(patch, this.#index)) this.#showPicture(first[0] - 1);
     this.render();
@@ -482,17 +603,24 @@ export class Patches {
       find(id).disabled = isEmpty;
       find(id).setAttribute('aria-pressed', String(this.#mode === mode));
     }
-    const isSpotMode =
-      this.#mode === 'pick' ? selected?.shape === 'spot' : ['spot', 'more'].includes(this.#mode);
-    const usual = this.#isKeyed ? KEYED_SPOT_HINT : SPOT_HINT;
+    if (!this.#patches.some(({ shape }) => shape === 'brush')) find('erase-brush').disabled = true;
+    const isLeftoverMode =
+      this.#mode === 'pick' ? !isArea(selected) : LEFTOVER_MODES.includes(this.#mode);
+    const usual = this.#isKeyed ? KEYED_HINT : UNKEYED_HINT;
     // Only a search for a spot leaves a note.
-    find('spot-hint').textContent = this.#note || (isSpotMode ? HINTS[this.#mode] : usual);
+    find('leftover-hint').textContent = this.#note || (isLeftoverMode ? HINTS[this.#mode] : usual);
     find('patch-hint').textContent =
-      this.#mode === null || isSpotMode ? AREA_HINT : HINTS[this.#mode];
+      this.#mode === null || isLeftoverMode ? AREA_HINT : HINTS[this.#mode];
     for (const [kind, { list, tools }] of Object.entries(PANELS)) {
       this.#renderList(find(list), this.#listed(kind));
       find(tools).hidden = selected === null || kindOf(selected) !== kind;
     }
+    find('fill').hidden = selected === null;
+    find('spot-tools').hidden = selected?.shape !== 'spot';
+    find('brush-tools').hidden = selected?.shape !== 'brush' && !this.#isPainting;
+    // The size can be chosen before the first stroke.
+    if (this.#isPainting) find('leftover-tools').hidden = false;
+    this.#renderFrameTools();
     if (selected === null) return;
     const tools = find(PANELS[kindOf(selected)].tools);
     if (find('fill').parentElement !== tools) tools.prepend(find('fill'));
@@ -500,10 +628,7 @@ export class Patches {
     find('patch-green').checked = color === null;
     find('patch-colored').checked = color !== null;
     if (color !== null) find('patch-color').value = toHex(color);
-    if (selected.shape === 'spot') {
-      this.#renderSpotTools();
-      return;
-    }
+    if (!isArea(selected)) return;
     find('patch-always').checked = spans === null;
     find('patch-sometimes').checked = spans !== null;
     const numbers = this.#numbersOf(selected);
@@ -539,8 +664,11 @@ export class Patches {
     );
   }
 
-  #renderSpotTools() {
+  /** The tools that depend on the picture in view. */
+  #renderFrameTools() {
     const patch = this.#selected;
+    find('brush-size-text').textContent = `${find('brush-size').valueAsNumber}%`;
+    find('brush-undo').disabled = patch?.shape !== 'brush' || !this.#isUsed(patch, this.#index);
     if (patch?.shape !== 'spot') return;
     const isHere = this.#isUsed(patch, this.#index);
     for (const id of ['spot-drop', 'spot-only']) {
@@ -568,6 +696,7 @@ export class Patches {
     const { width, height } = this.#canvas;
     this.#overlay.setAttribute('viewBox', `0 0 ${width} ${height}`);
     this.#overlay.classList.toggle('aiming', this.#mode !== null);
+    this.#overlay.classList.toggle('painting', this.#isPainting);
     this.#overlay.classList.toggle('passive', this.#isResult && this.#mode === null);
     const selected = this.#selected;
     const scale = this.#canvas.clientWidth / width || 1;
@@ -581,6 +710,10 @@ export class Patches {
         return;
       }
       if (this.#isResult) return;
+      if (patch.shape === 'brush') {
+        if (isUsed) this.#overlay.append(...this.#drawn(patch, index));
+        return;
+      }
       const shape = newShape(patch.shape);
       place(shape, this.#toCanvas(patch));
       shape.dataset.patch = String(index);
@@ -589,6 +722,7 @@ export class Patches {
       shape.style.fill = isUsed ? this.#colorOf(patch) : 'transparent';
       this.#overlay.append(shape);
     });
+    this.#renderBrush();
     if (!isArea(selected) || this.#mode !== null || this.#isResult) return;
     const box = this.#toCanvas(selected);
     const size = HANDLE_SIZE / scale;
@@ -608,6 +742,68 @@ export class Patches {
       handle.style.cursor = `${CURSORS[index]}-resize`;
       this.#overlay.append(handle);
     });
+  }
+
+  /** What a brush covers in this picture, as it is after its eraser. */
+  #drawn(patch, index) {
+    const { width, height } = this.#canvas;
+    const whole = { x: 0, y: 0, width, height };
+    const mask = newElement('mask');
+    mask.id = `strokes-${index}`;
+    mask.setAttribute('maskUnits', 'userSpaceOnUse');
+    place(mask, whole);
+    const { picture } = this.#frames[this.#index];
+    const strokes = patch.strokes.filter((stroke) => stroke.picture === picture);
+    if (this.#stroke !== null && patch === this.#selected) strokes.push(this.#stroke);
+    for (const stroke of strokes) {
+      const line = this.#lineOf(stroke);
+      line.style.stroke = stroke.erase ? '#000' : '#fff';
+      mask.append(line);
+    }
+    const area = newShape('rectangle');
+    place(area, whole);
+    area.classList.add('painted');
+    area.style.fill = this.#colorOf(patch);
+    area.setAttribute('mask', `url(#${mask.id})`);
+    return [mask, area];
+  }
+
+  /** The strokes that the picture does not show yet, and the brush under the pointer. */
+  #renderBrush() {
+    const selected = this.#selected?.shape === 'brush' ? this.#selected : null;
+    // Before the background is removed, strokes are drawn as a part of their patch.
+    const strokes = this.#isResult ? [...this.#fresh] : [];
+    const isDrawn = !this.#isResult && selected !== null && this.#isUsed(selected, this.#index);
+    if (this.#stroke !== null && !isDrawn) strokes.push(this.#stroke);
+    for (const stroke of strokes) {
+      const line = this.#lineOf(stroke);
+      line.classList.add('fresh');
+      line.classList.toggle('eraser', stroke.erase);
+      this.#overlay.append(line);
+    }
+    if (!this.#isPainting || this.#pointer === null) return;
+    const { x, y } = this.#toCanvas({ ...this.#pointer, width: 0, height: 0 });
+    const size = this.#brushSize * this.#canvas.width;
+    const cursor = newShape('ellipse');
+    place(cursor, { x: x - size / 2, y: y - size / 2, width: size, height: size });
+    cursor.classList.add('ring', 'selected');
+    this.#overlay.append(cursor);
+  }
+
+  get #brushSize() {
+    return find('brush-size').valueAsNumber / 100;
+  }
+
+  #lineOf({ size, points }) {
+    const { width, height } = this.#canvas;
+    const places = points.map(([x, y]) => `${x * width},${y * height}`);
+    // A line needs two places, also for a dot.
+    if (places.length === 1) places.push(places[0]);
+    const line = newElement('polyline');
+    line.setAttribute('points', places.join(' '));
+    line.style.strokeWidth = String(size * width);
+    line.classList.add('stroke');
+    return line;
   }
 
   #renderRing(patch, index, scale) {
@@ -656,11 +852,21 @@ export class Patches {
     if (this.#mode === 'pick') {
       this.#mode = null;
       this.#edit({ color: this.#colorAt(start) });
-      this.#showSpots();
+      this.#showLeftovers();
       return;
     }
     if (this.#mode === 'spot' || this.#mode === 'more') {
       void this.#addSpot(start);
+      return;
+    }
+    if (this.#isPainting) {
+      const { picture } = this.#frames[this.#index];
+      const erase = this.#mode === 'eraser';
+      this.#stroke = { picture, size: this.#brushSize, erase, points: [rounded(start)] };
+      this.#pointer = start;
+      this.#overlay.focus({ preventScroll: true });
+      this.#overlay.setPointerCapture(event.pointerId);
+      this.#renderOverlay();
       return;
     }
     if (this.#mode !== null) {
@@ -684,6 +890,12 @@ export class Patches {
   };
 
   #onPointerMove = (event) => {
+    if (this.#isPainting) {
+      this.#pointer = this.#placeOf(event);
+      if (this.#stroke !== null) this.#extend(event);
+      this.#renderOverlay();
+      return;
+    }
     const drag = this.#drag;
     if (drag === null) return;
     const { x, y } = this.#placeOf(event);
@@ -712,7 +924,26 @@ export class Patches {
     this.#renderOverlay();
   };
 
+  /** Adds the way of the pointer to the stroke. */
+  #extend(event) {
+    const { points } = this.#stroke;
+    const { width, height, clientWidth } = this.#canvas;
+    const step = Math.max(STROKE_STEP * (width / clientWidth), FINE_STEP);
+    // Quick movements arrive as several places at once.
+    for (const single of [...event.getCoalescedEvents(), event]) {
+      const place = this.#placeOf(single);
+      const [x, y] = points.at(-1);
+      if (Math.hypot((place.x - x) * width, (place.y - y) * height) >= step) {
+        points.push(rounded(place));
+      }
+    }
+  }
+
   #onPointerUp = () => {
+    if (this.#stroke !== null) {
+      this.#endStroke();
+      return;
+    }
     const drag = this.#drag;
     this.#drag = null;
     if (drag === null || drag.box === null || this.#selected === null) return;
@@ -745,8 +976,20 @@ function isArea(patch) {
   return patch !== null && AREAS.includes(patch.shape);
 }
 
-function kindOf({ shape }) {
-  return shape === 'spot' ? 'spot' : 'area';
+function kindOf(patch) {
+  return isArea(patch) ? 'area' : 'leftover';
+}
+
+/** The strokes of a brush in one picture, the way the program takes them. */
+function strokesIn({ strokes }, wanted, frame) {
+  return strokes
+    .filter(({ picture }) => picture === wanted)
+    .map(({ picture, ...stroke }) => ({ frame, ...stroke }));
+}
+
+/** Fine enough for every picture, and short in a record. */
+function rounded({ x, y }) {
+  return [x, y].map((share) => Number(share.toFixed(5)));
 }
 
 /** The box after its handle, or all of it, was moved to `x` and `y`. */
@@ -782,14 +1025,17 @@ function between(x0, y0, x1, y1) {
 }
 
 function newShape(shape) {
-  const name = shape === 'rectangle' ? 'rect' : 'ellipse';
+  return newElement(shape === 'rectangle' ? 'rect' : 'ellipse');
+}
+
+function newElement(name) {
   return document.createElementNS('http://www.w3.org/2000/svg', name);
 }
 
 function place(shape, { x, y, width, height }) {
   const values =
-    shape.tagName === 'rect'
-      ? { x, y, width, height }
-      : { cx: x + width / 2, cy: y + height / 2, rx: width / 2, ry: height / 2 };
+    shape.tagName === 'ellipse'
+      ? { cx: x + width / 2, cy: y + height / 2, rx: width / 2, ry: height / 2 }
+      : { x, y, width, height };
   for (const [name, value] of Object.entries(values)) shape.setAttribute(name, String(value));
 }

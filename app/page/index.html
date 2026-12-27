@@ -62,7 +62,7 @@
             </div>
             <ol id="patch-list" class="patches" hidden></ol>
             <div id="area-tools" class="patch-tools" hidden>
-              <!-- The page moves it to the tools of a spot while one is selected. -->
+              <!-- The page moves it to the tools for leftovers while one of those is selected. -->
               <div id="fill" class="row" role="radiogroup" aria-label="蓋上的顏色">
                 <label><input id="patch-green" type="radio" name="patch-fill" /> <span id="patch-green-text"></span></label>
                 <label><input id="patch-colored" type="radio" name="patch-fill" /> 顏色</label>
@@ -84,22 +84,36 @@
               <span>去除綠幕<small id="format"></small></span>
             </label>
             <p id="green" role="status"></p>
-            <div class="heading">
-              <h3>清除小塊</h3>
-              <button id="add-spot" type="button">點選清除</button>
+            <h3>清除沒去掉的地方</h3>
+            <div class="row">
+              <button id="add-spot" type="button" title="點一下沒去掉的小塊，前後的張會一起清掉">點選清除</button>
+              <button id="add-brush" type="button" title="用手塗掉這一張裡點選抓不準的地方">筆刷</button>
+              <button id="erase-brush" type="button" title="把筆刷塗過頭的地方擦回來">復原筆刷</button>
             </div>
-            <p id="spot-hint" role="status"></p>
-            <ol id="spot-list" class="patches" hidden></ol>
-            <div id="spot-tools" class="patch-tools" hidden>
-              <label class="line" title="數字越大，和點到的顏色差越多也會清掉">
-                顏色範圍
-                <input id="spot-tolerance" type="range" min="10" max="150" step="5" />
-                <output id="spot-tolerance-text"></output>
-              </label>
-              <div class="row">
-                <button id="spot-more" type="button">補點漏掉的張</button>
-                <button id="spot-drop" type="button">這一張不清</button>
-                <button id="spot-only" type="button">只清這一張</button>
+            <p id="leftover-hint" role="status"></p>
+            <ol id="leftover-list" class="patches" hidden></ol>
+            <div id="leftover-tools" class="patch-tools" hidden>
+              <div id="spot-tools" class="patch-tools">
+                <label class="line" title="數字越大，和點到的顏色差越多也會清掉">
+                  顏色範圍
+                  <input id="spot-tolerance" type="range" min="10" max="150" step="5" />
+                  <output id="spot-tolerance-text"></output>
+                </label>
+                <div class="row">
+                  <button id="spot-more" type="button">補點漏掉的張</button>
+                  <button id="spot-drop" type="button">這一張不清</button>
+                  <button id="spot-only" type="button">只清這一張</button>
+                </div>
+              </div>
+              <div id="brush-tools" class="patch-tools">
+                <label class="line" title="佔整個畫面寬度的多少">
+                  筆刷大小
+                  <input id="brush-size" type="range" min="0.2" max="10" step="0.1" value="1.2" />
+                  <output id="brush-size-text"></output>
+                </label>
+                <div class="row">
+                  <button id="brush-undo" type="button" title="拿掉這一張最後塗的一筆（Ctrl+Z）">退一筆</button>
+                </div>
               </div>
             </div>
             <div id="look" hidden>
