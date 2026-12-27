@@ -5,7 +5,7 @@ from typing import NamedTuple
 import numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt as edt
-from scipy.ndimage import gaussian_filter, label, maximum_filter
+from scipy.ndimage import binary_dilation, gaussian_filter, label, maximum_filter
 
 # Where generators such as Kling print their watermark, as shares of the frame: x0, y0, x1, y1.
 WATERMARKS = ((0.0, 0.0, 0.09, 0.13), (0.78, 0.89, 1.0, 1.0))
@@ -60,11 +60,147 @@ def background_of(frame):
     return color, share
 
 
+class Spot(NamedTuple):
+    """A small area of one colour, such as a white speck, that is found again in every frame."""
+
+    # the colour that was clicked
+    target: tuple
+    # how far each channel of a pixel may be from it
+    tolerance: float
+    # a place inside it for each frame, counted from 1, as shares of the whole frame: x, y
+    points: dict
+    # None for the colour of the background, which removes the area
+    color: tuple | None = None
+
+    def is_on(self, number):
+        return number in self.points
+
+
+# Around a spot, this many pixels are covered too, or its blurred edge would stay as a pale rim.
+SPOT_RIM = 1
+# A spot that covers more of the frame than this is not a speck.
+MAX_SPOT = 0.01
+# How far a spot can move from one frame to the next, as a share of the height.
+MAX_MOVE = 0.012
+
+
+def pixel_at(frame, x, y):
+    h, w = frame.shape[:2]
+    return min(max(int(y * h), 0), h - 1), min(max(int(x * w), 0), w - 1)
+
+
+def spots_near(frame, box, target, tolerance):
+    """The connected areas of this colour that reach into the box (top, left, bottom, right).
+
+    Gives them as numbers in a part of the frame, and where that part starts. Areas are whole
+    unless they are too large for a spot.
+    """
+    h, w = frame.shape[:2]
+    most = MAX_SPOT * h * w
+    margin = 32
+    while True:
+        top, left = max(0, box[0] - margin), max(0, box[1] - margin)
+        bottom, right = min(h, box[2] + margin), min(w, box[3] + margin)
+        part = frame[top:bottom, left:right].astype(np.int16)
+        areas, _ = label((np.abs(part - np.asarray(target, np.int16)) <= tolerance).all(-1))
+        inside = areas[box[0] - top : box[2] - top, box[1] - left : box[3] - left]
+        wanted = np.unique(inside[inside > 0])
+        # those that go on outside of this part
+        edges = [
+            line
+            for line, is_cut in (
+                (areas[0], top > 0),
+                (areas[-1], bottom < h),
+                (areas[:, 0], left > 0),
+                (areas[:, -1], right < w),
+            )
+            if is_cut
+        ]
+        cut = np.intersect1d(wanted, np.concatenate(edges)) if edges else ()
+        sizes = np.bincount(areas.ravel())
+        if all(sizes[n] > most for n in cut):
+            return areas, wanted, sizes, (top, left)
+        margin *= 2
+
+
+def spot_at(frame, x, y, target, tolerance):
+    """The mask of the spot at this place in a part of the frame, and where that part starts.
+
+    None when there is no such colour, and False when the area is too large.
+    """
+    row, column = pixel_at(frame, x, y)
+    box = (row, column, row + 1, column + 1)
+    areas, wanted, sizes, start = spots_near(frame, box, target, tolerance)
+    if len(wanted) == 0:
+        return None
+    if sizes[wanted[0]] > MAX_SPOT * frame.shape[0] * frame.shape[1]:
+        return False
+    return areas == wanted[0], start
+
+
+def next_spot(frame, previous, target, tolerance):
+    """The spot of the frame before, found again in this one, or None."""
+    mask, (top, left) = previous
+    ys, xs = np.nonzero(mask)
+    ys, xs = ys + top, xs + left
+    h, w = frame.shape[:2]
+    move = max(3, round(MAX_MOVE * h))
+    box = (
+        max(0, int(ys.min()) - move),
+        max(0, int(xs.min()) - move),
+        min(h, int(ys.max()) + 1 + move),
+        min(w, int(xs.max()) + 1 + move),
+    )
+    areas, wanted, sizes, start = spots_near(frame, box, target, tolerance)
+    # the most of the old place first, then what is nearest
+    y, x = ys - start[0], xs - start[1]
+    below = np.bincount(areas[y, x], minlength=len(sizes))
+    best, best_rank = None, None
+    for n in wanted:
+        change = sizes[n] / len(ys)
+        # a spot that joins something else suddenly grows
+        if not (1 / 4 <= change <= 3 if below[n] else 1 / 2 <= change <= 2):
+            continue
+        cy, cx = np.nonzero(areas == n)
+        distance = np.hypot(cy.mean() - y.mean(), cx.mean() - x.mean())
+        if not below[n] and distance > move:
+            continue
+        rank = (-int(below[n]), distance)
+        if best is None or rank < best_rank:
+            best, best_rank = n, rank
+    return None if best is None else (areas == best, start)
+
+
+def point_in(spot, shape):
+    """A place well inside the spot, as shares of the frame."""
+    mask, (top, left) = spot
+    inside = edt(np.pad(mask, 1))[1:-1, 1:-1]
+    row, column = np.unravel_index(inside.argmax(), mask.shape)
+    return (left + column + 0.5) / shape[1], (top + row + 0.5) / shape[0]
+
+
+def without_spot(frame, spot, number, background):
+    found = spot_at(frame, *spot.points[number], spot.target, spot.tolerance)
+    if not found:
+        return frame
+    mask, (top, left) = found
+    ys, xs = np.nonzero(binary_dilation(np.pad(mask, SPOT_RIM), np.ones((3, 3)), SPOT_RIM))
+    ys, xs = ys + top - SPOT_RIM, xs + left - SPOT_RIM
+    is_inside = (ys >= 0) & (xs >= 0) & (ys < frame.shape[0]) & (xs < frame.shape[1])
+    result = frame.copy()
+    color = background if spot.color is None else spot.color
+    result[ys[is_inside], xs[is_inside]] = np.asarray(color, np.float32).round().astype(np.uint8)
+    return result
+
+
 def covered(frame, patches, number, background):
     """The frame with the patches that are used at this number, the last one on top."""
     result = frame
     for patch in patches:
         if not patch.is_on(number):
+            continue
+        if isinstance(patch, Spot):
+            result = without_spot(result, patch, number, background)
             continue
         h, w = frame.shape[:2]
         x0, y0 = patch.box[0] * w, patch.box[1] * h

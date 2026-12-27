@@ -108,6 +108,10 @@ class Pictures:
     def first(self):
         return self._read(self.files[0])
 
+    def span(self, first, last):
+        for file in self.files[first - 1 : last]:
+            yield self._read(file)
+
     def frame(self, number):
         return self._read(self.files[min(number, self.total) - 1])
 
@@ -126,6 +130,14 @@ class Video:
 
     def first(self):
         return next(iter([*self.frames(("-frames:v", "1"))]), None)
+
+    def span(self, first, last):
+        """The frames from first to last, counted from 1."""
+        num, den = map(int, self.rate.split("/"))
+        # half a frame early, so that rounding does not skip one
+        start = ("-ss", f"{(first - 1.5) * den / num:.4f}") if first > 1 else ()
+        only = ("-frames:v", str(last - first + 1))
+        yield from frames(self.path, self.width, self.height, self.rate, only, start)
 
     def frame(self, number):
         """One frame, counted from 1, or an earlier one when the video is shorter than it says."""
@@ -181,6 +193,8 @@ def frames(path, w, h, rate, only, start=()):
         while len(data := reader.stdout.read(size)) == size:
             yield np.frombuffer(data, np.uint8).reshape(h, w, 3)
     finally:
+        # it is still running when not all of its frames were needed
+        reader.kill()
         reader.stdout.close()
         reader.wait()
 
@@ -370,16 +384,31 @@ def read_look(values):
         raise Problem("讀不到去背的設定，請再試一次。") from error
 
 
+def read_spot(value):
+    points = {int(frame): (float(x), float(y)) for frame, x, y in value["points"]}
+    if not np.isfinite([*points.values()]).all():
+        raise ValueError("not a place")
+    return keyer.Spot(
+        read_color(value["target"]), float(value["tolerance"]), points, read_color(value.get("color"))
+    )
+
+
+def read_color(value):
+    if value is None:
+        return None
+    red, green, blue = (min(max(int(part), 0), 255) for part in value)
+    return red, green, blue
+
+
 def read_patch(value):
+    if value["shape"] == "spot":
+        return read_spot(value)
     if value["shape"] not in ("rectangle", "ellipse"):
         raise ValueError("unknown shape")
     box = tuple(float(value[name]) for name in ("x", "y", "width", "height"))
     if not np.isfinite(box).all():
         raise ValueError("not a box")
-    color, spans = value.get("color"), value.get("frames")
-    if color is not None:
-        red, green, blue = (min(max(int(part), 0), 255) for part in color)
-        color = (red, green, blue)
+    color, spans = read_color(value.get("color")), value.get("frames")
     if spans is not None:
         spans = tuple((int(first), int(last)) for first, last in spans)
     return keyer.Patch(value["shape"] == "ellipse", box, color, spans)
@@ -395,6 +424,43 @@ def read_looks(request):
     return read_look(request["convert"]), own, read_patches(request)
 
 
+# How many frames before a spot are read at a time.
+STEP_BACK = 24
+
+
+def follow(source, number, frame, request):
+    """Finds the spot at a place of this frame, and the same one in the frames around it."""
+    x, y, tolerance = (float(request[name]) for name in ("x", "y", "tolerance"))
+    target = request.get("target")
+    if target is None:
+        target = [int(v) for v in frame[keyer.pixel_at(frame, x, y)]]
+    target = read_color(target)
+    found = keyer.spot_at(frame, x, y, target, tolerance)
+    if not found:
+        return {"points": [], "target": target, "large": found is False}
+    points = {number: keyer.point_in(found, frame.shape)}
+
+    def go_on(spot, numbered):
+        for n, other in numbered:
+            spot = keyer.next_spot(other, spot, target, tolerance)
+            if spot is None:
+                return None
+            points[n] = keyer.point_in(spot, other.shape)
+        return spot
+
+    if request.get("single") is not True:
+        last = source.total or number + 10_000
+        if number < last:
+            go_on(found, enumerate(source.span(number + 1, last), number + 1))
+        spot, end = found, number - 1
+        while spot is not None and end >= 1:
+            start = max(1, end - STEP_BACK + 1)
+            numbered = [*enumerate(source.span(start, end), start)]
+            spot, end = go_on(spot, reversed(numbered)), start - 1
+    listed = [[n, round(px, 6), round(py, 6)] for n, (px, py) in sorted(points.items())]
+    return {"points": listed, "target": target, "large": False}
+
+
 def adjust(path, character, report):
     """Shows single frames to the program until it has decided on the settings.
 
@@ -408,6 +474,7 @@ def adjust(path, character, report):
         total=source.total or sum(1 for _ in source.frames()),
         crop=[x / source.width, y / source.height, w / source.width, h / source.height],
         background=[int(v) for v in background.round()],
+        spots=True,
     )
     number, frame = None, None
     for line in sys.stdin.buffer:
@@ -415,6 +482,12 @@ def adjust(path, character, report):
             request = json.loads(line)
             if "convert" in request:
                 return read_looks(request)
+            if "follow" in request:
+                wanted = max(1, int(request["follow"]))
+                if wanted != number:
+                    number, frame = wanted, source.frame(wanted)
+                report.send("followed", **follow(source, wanted, frame, request))
+                continue
             wanted, output = max(1, int(request["preview"])), Path(request["output"])
             look, patches = read_look(request.get("settings", {})), read_patches(request)
             is_original = request.get("original") is True
