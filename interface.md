@@ -26,6 +26,7 @@ The program writes one JSON object per line to stdout, in ASCII:
 | `progress` | `stage` (`measure` or `convert`), `frame`, `total` (a guess, or null) |
 | `adjust` | `total`, the number of frames, and `crop` and `background` (see [Covering areas](#covering-areas)): the tool now waits for requests |
 | `preview` | `frame`: the picture that was asked for is written |
+| `followed` | `points`, `target`, `large` (see [Clearing spots](#clearing-spots)) |
 | `done` | `output`, `frames` |
 | `warning` | `text`, for the person |
 | `finished` | everything worked, exit code 0 |
@@ -90,3 +91,29 @@ in `crop` which part of the whole frame that is, as shares `[x, y, width, height
 With `--new-character`, unless `--measure` names another file, a character is measured
 again without what was covered. The finished video can then be cropped more closely than
 the previews.
+
+## Clearing spots
+
+A small area of one colour that moves, such as a white speck between an arm and the body,
+can be cleared with a patch of its own kind, which `"spots": true` in `interface.json` and
+in `adjust` announces. A click on it is enough, because the tool can look for it in the
+frames before and after:
+
+    {"follow": 96, "x": 0.43, "y": 0.52, "tolerance": 70}
+
+`x` and `y` are shares of the whole frame, and `tolerance` tells how far each channel of a
+pixel may be from the colour at that place, or from `target` when that is given. With
+`"single": true`, no other frame is searched. The tool answers with `followed`:
+
+- `points` has a place inside the spot, `[frame, x, y]`, for each frame where it was found.
+  The search ends where the spot disappears or joins a larger area.
+- `target` is the colour that was looked for.
+- `large` tells that the area is more than 1% of the frame, so nothing was looked for.
+
+The answer goes into the patch as it is, and points can be left out or added:
+
+    {"shape": "spot", "target": [247, 252, 242], "tolerance": 70, "color": null,
+     "points": [[95, 0.4302, 0.5181], [96, 0.4302, 0.5181]]}
+
+In each of these frames, the connected area of that colour around the point is covered,
+and one pixel around it.

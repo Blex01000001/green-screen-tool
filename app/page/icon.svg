@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1f5fc4" />
+  <!-- the holes of a film -->
+  <path d="M9 11h8v7H9zM22 11h8v7h-8zM35 11h8v7h-8zM48 11h7v7h-7zM9 46h8v7H9zM22 46h8v7h-8zM35 46h8v7h-8zM48 46h7v7h-7z" fill="#a9c8ff" />
+  <!-- a picture that is see-through, as PNG files can be -->
+  <rect x="9" y="22" width="46" height="20" fill="#fff" />
+  <path d="M9 22h10v10H9zM29 22h10v10H29zM49 22h6v10h-6zM19 32h10v10H19zM39 32h10v10H39z" fill="#cfd8e6" />
+  <path d="M25 19.5v25a2 2 0 0 0 3 1.7l20-12.5a2 2 0 0 0 0-3.4L28 17.800a2 2 0 0 0-3 1.700z" fill="#ff9f1c" stroke="#fff" stroke-width="3" stroke-linejoin="round" />
+</svg>

@@ -40,17 +40,37 @@ place of its feet are measured there and used for all later videos.
 
 ## combine-video.bat
 
-This opens a page in the browser. Keep the black window open while using it. The
-pictures are sent only to this program, on the same computer.
+This opens the **PNG Video Editor**, a page in the browser. Keep the black window open
+while using it. The pictures are sent only to this program, on the same computer.
 
-1. Drop one or more folders on the page, or press **加入資料夾…**. Folders inside them
-   are added as well. The pictures are sorted by the numbers in their names.
-2. For each folder, choose the first and the last picture and whether to use every
-   picture or only one of every few. The arrows change the order of the folders.
-3. Set the pictures per second, 24 unless you change it, and a file name.
-4. Press **輸出影片**. The browser saves the video in its download folder.
+The page is laid out like a video editor: tabs at the top, the settings of the open tab
+on the right, the preview beside them and a timeline below. Only the first and the last
+tab are always needed.
 
-The preview plays the chosen pictures in order.
+1. **組合影片**: drop one or more folders on the page, or press **加入資料夾…**. Folders
+   inside them are added as well. The pictures are sorted by the numbers in their names.
+   For each folder, choose the first and the last picture and whether to use every
+   picture or only one of every few. The slider of a folder goes through all its own
+   pictures, and **從這張開始** and **到這張結束** take the one in view as the first or the
+   last (or press I and O).
+2. **修補**: cover unwanted things at a fixed place with a rectangle or an ellipse, in all
+   pictures or in some.
+3. **去背**: remove the green screen. **點選清除** clears a small spot that it left, such as a
+   white speck between an arm and the body: click it once, and it is found in the pictures
+   around it, also when it moves. While the green screen is kept, the spot gets the color of
+   the background instead.
+4. **輸出**: set the pictures per second, 24 unless you change it, and a file name. Press
+   **輸出影片**. The browser saves the video in its download folder.
+
+The timeline shows the folders and the covered areas. Click it to go to a picture, and
+drag a folder to change the order. The mouse wheel moves the sliders and the timeline by
+one picture. Space plays and stops. Over the preview, the wheel makes the picture larger
+and dragging moves it.
+
+Everything is saved while you work, in the folder `records` of the tool. **編輯紀錄…**
+opens an earlier video again. The pictures are not copied, so keep their folders. Chrome
+and Edge ask whether the page may read them again. When they cannot be found, or in
+another browser, drop the folders on the page once more.
 
 **去除綠幕** is off at first, and the pictures are joined as they are into an MP4. Switch
 it on to get a transparent WebM instead. The page says when it finds a green screen,
@@ -99,7 +119,7 @@ was measured, where it is cut off. It does not notice flaws in the video itself.
 | `remove-green.bat`, `combine-video.bat` | Start `app/main.py` and `app/page.py` |
 
 What was measured is kept in `characters.json`, which is made at the first new
-character and is not part of this repository.
+character, and the videos of the page in `records/`. Neither is part of this repository.
 
 ## Putting the Windows folder together
 

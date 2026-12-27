@@ -1,6 +1,6 @@
 @echo off
 setlocal DisableDelayedExpansion
-title Combine video
+title PNG Video Editor
 "%~dp0app\python\python.exe" -I "%~dp0app\page.py"
 echo.
 pause

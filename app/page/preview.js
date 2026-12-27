@@ -6,6 +6,9 @@ const KEPT = 60;
 const AHEAD = 16;
 /** Milliseconds without a change before a picture is cut out. */
 const CALM = 150;
+const MAX_ZOOM = 16;
+/** How much one notch of the wheel makes the picture larger. */
+const ZOOM_STEP = 1.25;
 
 const find = (id) => document.getElementById(id);
 
@@ -13,30 +16,40 @@ const find = (id) => document.getElementById(id);
 export class Preview {
   #look;
   #patches;
-  #onClip;
+  #onFrame;
   #canvas = find('picture');
   #frames = [];
   #rate = null;
   #isKeyed = false;
   #index = 0;
+  /** A picture that is looked at although the video does not use it, or null. */
+  #unused = null;
   #isPlaying = false;
   /** When the current picture was due. */
   #shownAt = 0;
   /** From picture to its bitmap, or the promise of it. The least recently used come first. */
   #bitmaps = new Map();
   #timer = 0;
+  /** Pixels on the screen for one of the picture. Null while it fits the window. */
+  #zoom = null;
   #request = new AbortController();
 
-  constructor(look, patches, onClip) {
+  constructor(look, patches, onFrame) {
     this.#look = look;
     this.#patches = patches;
-    this.#onClip = onClip;
-    find('play').addEventListener('click', () => (this.#isPlaying ? this.pause() : this.#play()));
+    this.#onFrame = onFrame;
+    find('play').addEventListener('click', () => this.toggle());
     find('position').addEventListener('input', ({ target }) => {
-      this.#isPlaying = false;
-      this.#show(target.valueAsNumber - 1);
+      this.showIndex(target.valueAsNumber - 1);
     });
-    find('zoom').addEventListener('change', () => this.#resize());
+    find('earlier').addEventListener('click', () => this.#step(-1));
+    find('later').addEventListener('click', () => this.#step(1));
+    find('zoom').addEventListener('change', ({ target }) => {
+      const { left, top, width, height } = find('stage').getBoundingClientRect();
+      this.#zoomTo(Number(target.value) || null, left + width / 2, top + height / 2);
+    });
+    find('stage').addEventListener('wheel', (event) => this.#onWheel(event), { passive: false });
+    this.#letPan(find('stage'));
     find('backdrops').addEventListener('change', () => this.#paintBackdrop());
     find('views').addEventListener('change', () => this.refresh());
     requestAnimationFrame(this.#tick);
@@ -54,17 +67,29 @@ export class Preview {
     const isEmpty = frames.length === 0;
     find('empty').hidden = !isEmpty;
     find('sheet').hidden = isEmpty;
-    find('play').disabled = isEmpty;
-    find('position').disabled = isEmpty;
+    for (const id of ['play', 'earlier', 'later', 'position']) find(id).disabled = isEmpty;
     find('position').max = Math.max(1, frames.length);
     if (isEmpty) this.#isPlaying = false;
     this.#show(same >= 0 ? same : Math.max(0, Math.min(this.#index, frames.length - 1)));
   }
 
-  /** Stops at this picture. */
+  /** Stops at this picture of a folder, also when the video does not use it. */
   hold(clip, picture) {
+    const index = this.#frames.findIndex(
+      (frame) => frame.clip === clip && frame.picture === picture,
+    );
+    if (index >= 0) {
+      this.showIndex(index);
+      return;
+    }
     this.#isPlaying = false;
-    this.#show(this.#frames.findIndex((frame) => frame.clip === clip && frame.picture === picture));
+    this.#unused = { clip, picture };
+    this.#showCurrent();
+  }
+
+  /** Goes back to the video from a picture that it does not use. */
+  leaveUnused() {
+    if (this.#unused !== null) this.refresh();
   }
 
   /** Stops at the picture with this place in the video, counted from 0. */
@@ -77,10 +102,32 @@ export class Preview {
     this.showIndex(this.#index);
   }
 
+  /** Plays or stops. */
+  toggle() {
+    if (this.#frames.length === 0) return;
+    if (this.#isPlaying) this.pause();
+    else this.#play();
+  }
+
+  #step(by) {
+    // From an unused picture, it goes back to the video.
+    const index = this.#unused === null ? this.#index + by : this.#index;
+    if (index >= 0 && index < this.#frames.length) this.showIndex(index);
+    else this.pause();
+  }
+
   /** Shows the picture before the green screen is removed. */
   showOriginal() {
-    document.querySelector('[name="view"][value="original"]').checked = true;
+    this.setView('original');
     this.pause();
+  }
+
+  /** Shows pictures as they are ('original') or without their green screen ('result'). */
+  setView(view) {
+    const input = document.querySelector(`[name="view"][value="${view}"]`);
+    if (input.checked) return;
+    input.checked = true;
+    this.refresh();
   }
 
   /** Shows the same picture with new settings. */
@@ -94,48 +141,70 @@ export class Preview {
     this.refresh();
   }
 
+  get #current() {
+    return this.#unused ?? this.#frames[this.#index];
+  }
+
   #show(index) {
     this.#index = index;
+    this.#unused = null;
+    this.#showCurrent();
+  }
+
+  #showCurrent() {
     clearTimeout(this.#timer);
     this.#request.abort();
+    const isUnused = this.#unused !== null;
+    // No picture of the video is in view while an unused one is.
+    const index = isUnused ? -1 : this.#index;
     find('play').textContent = this.#isPlaying ? '暫停' : '播放';
-    const frame = this.#frames[index];
-    find('position').value = index + 1;
-    find('position-text').textContent = frame ? `第 ${index + 1} / ${this.#frames.length} 張` : '';
+    const frame = this.#current;
+    find('stage').parentElement.classList.toggle('unused', isUnused);
+    if (!isUnused) find('position').value = index + 1;
+    // The number in the folder comes first, because that is what its first and last picture are.
+    const number = frame && frame.clip.pictures.indexOf(frame.picture) + 1;
+    find('position-text').textContent = frame
+      ? `${frame.clip.name}：第 ${number} / ${frame.clip.pictures.length} 張`
+      : '';
+    find('total-text').textContent = !frame
+      ? ''
+      : isUnused
+        ? '影片沒有用到這張'
+        : `全片第 ${index + 1} / ${this.#frames.length} 張`;
     find('stage').classList.toggle('playing', this.#isPlaying);
     this.#patches.showIndex(index);
-    this.#onClip(frame?.clip);
+    this.#onFrame(index, frame);
     if (!frame) {
       this.#describe('');
       return;
     }
     const isResult = document.querySelector('[name="view"]:checked').value === 'result';
-    this.#describe(this.#isKeyed && isResult ? '（播放時顯示原圖，暫停時顯示去背結果）' : '');
+    this.#describe(this.#isKeyed && isResult && !isUnused ? '（播放時顯示原圖，暫停時顯示去背結果）' : '');
     const bitmap = this.#bitmap(frame.picture);
     if (bitmap instanceof ImageBitmap) {
       this.#draw(frame, bitmap);
     } else {
       bitmap.then((loaded) => {
         // a keyed picture may be there already
-        const isCurrent = this.#frames[this.#index] === frame;
+        const isCurrent = this.#current === frame;
         if (isCurrent && loaded && this.#canvas.dataset.keyed !== String(index)) {
           this.#draw(frame, loaded);
         }
       });
     }
     this.#canvas.dataset.keyed = '';
-    // The program covers the areas in the finished picture.
-    find('overlay').style.visibility = '';
-    if (this.#isKeyed && isResult && !this.#isPlaying) {
-      this.#timer = setTimeout(() => this.#showKeyed(frame, index), CALM);
+    this.#patches.setResult(false);
+    const isFinished = this.#isKeyed ? isResult : this.#patches.hasSpot(index);
+    if (isFinished && !this.#isPlaying && !isUnused) {
+      this.#timer = setTimeout(() => this.#showFinished(frame, index), CALM);
     }
   }
 
   #describe(text, isProblem = false) {
-    const frame = this.#frames[this.#index];
+    const frame = this.#current;
     const element = find('picture-name');
     element.classList.toggle('problem', isProblem);
-    element.textContent = frame ? `${frame.clip.name} / ${frame.picture.file.name} ${text}` : text;
+    element.textContent = frame ? `${frame.picture.file.name} ${text}` : text;
   }
 
   #draw({ picture: { width, height } }, image) {
@@ -151,14 +220,17 @@ export class Preview {
     context.drawImage(image, 0, 0, width, height);
   }
 
-  async #showKeyed(frame, index) {
+  /** Lets the program remove the green screen, or only clear the spots, which the page cannot do. */
+  async #showFinished(frame, index) {
     this.#request = new AbortController();
     const { signal } = this.#request;
-    this.#describe('去背中…');
+    const isKeyed = this.#isKeyed;
+    this.#describe(isKeyed ? '去背中…' : '清除中…');
     try {
       const pictures = [frame.first, frame.picture];
       const request = {
         name: frame.clip.name,
+        keyed: isKeyed,
         look: this.#look.values,
         patches: this.#patches.at(index),
         pictures: pictures.map(({ file }) => ({ name: file.name, size: file.size })),
@@ -172,9 +244,10 @@ export class Preview {
       const image = await createImageBitmap(await response.blob());
       if (!signal.aborted) {
         this.#canvas.dataset.keyed = String(index);
-        find('overlay').style.visibility = 'hidden';
+        // The areas are covered in it already, but without a green screen they can still be moved.
+        this.#patches.setResult(isKeyed);
         this.#draw(frame, image);
-        this.#describe('去背結果');
+        this.#describe(isKeyed ? '去背結果' : '清除結果');
       }
       image.close();
     } catch (error) {
@@ -193,9 +266,76 @@ export class Preview {
   }
 
   #resize() {
-    const zoom = find('zoom').value;
-    find('stage').classList.toggle('fitted', zoom === '');
-    this.#canvas.style.width = zoom && `${this.#canvas.width * zoom}px`;
+    const zoom = this.#zoom;
+    find('stage').classList.toggle('fitted', zoom === null);
+    // Single pixels can be told apart.
+    this.#canvas.classList.toggle('enlarged', zoom !== null && zoom >= 2);
+    this.#canvas.style.width = zoom === null ? '' : `${this.#canvas.width * zoom}px`;
+    const isListed = [...find('zoom').options].some(
+      (option) => option.id !== 'other-zoom' && option.value === String(zoom ?? ''),
+    );
+    const other = find('other-zoom');
+    other.value = isListed ? 'other' : String(zoom);
+    other.textContent = isListed ? '' : `${Math.round(zoom * 100)}%`;
+    find('zoom').value = String(zoom ?? '');
+  }
+
+  /** Changes the size, and keeps the part of the picture at this place of the window there. */
+  #zoomTo(zoom, x, y) {
+    const before = this.#canvas.getBoundingClientRect();
+    const across = (x - before.left) / before.width;
+    const down = (y - before.top) / before.height;
+    this.#zoom = zoom;
+    this.#resize();
+    const after = this.#canvas.getBoundingClientRect();
+    find('stage').scrollLeft += after.left + across * after.width - x;
+    find('stage').scrollTop += after.top + down * after.height - y;
+  }
+
+  #onWheel(event) {
+    if (this.#frames.length === 0) return;
+    // Otherwise the browser would make the whole page larger with Ctrl.
+    event.preventDefault();
+    if (event.deltaY === 0) return;
+    const isPixels = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
+    // Touchpads send many small moves.
+    const notches = Math.max(-1, Math.min(1, isPixels ? event.deltaY / 100 : event.deltaY));
+    const { clientWidth, clientHeight } = find('stage');
+    const { width, height } = this.#canvas;
+    const fitted = Math.min(clientWidth / width, clientHeight / height);
+    const current = this.#canvas.clientWidth / width;
+    const zoom = Math.min(MAX_ZOOM, current * ZOOM_STEP ** -notches);
+    this.#zoomTo(zoom <= fitted ? null : zoom, event.clientX, event.clientY);
+  }
+
+  /** Dragging moves the view, also with the middle button while something else is done. */
+  #letPan(stage) {
+    let last = null;
+    stage.addEventListener('pointerdown', (event) => {
+      if (this.#zoom === null || (event.button !== 0 && event.button !== 1)) return;
+      // Not for the scroll bars
+      if (event.target === stage && event.offsetX > stage.clientWidth) return;
+      if (event.target === stage && event.offsetY > stage.clientHeight) return;
+      last = event;
+      stage.setPointerCapture(event.pointerId);
+      stage.classList.add('panning');
+    });
+    stage.addEventListener('pointermove', (event) => {
+      if (last === null) return;
+      stage.scrollLeft -= event.clientX - last.clientX;
+      stage.scrollTop -= event.clientY - last.clientY;
+      last = event;
+    });
+    const stop = () => {
+      last = null;
+      stage.classList.remove('panning');
+    };
+    stage.addEventListener('pointerup', stop);
+    stage.addEventListener('pointercancel', stop);
+    // The middle button would scroll by itself.
+    stage.addEventListener('mousedown', (event) => {
+      if (event.button === 1) event.preventDefault();
+    });
   }
 
   /** The bitmap when it is loaded, or else the promise of it, which gives null after an error. */

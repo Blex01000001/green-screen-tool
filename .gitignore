@@ -2,6 +2,8 @@ __pycache__/
 # Characters are private to the person who measured them.
 characters.json
 app/first-characters.json
+# So are the videos that they made on the page.
+records/
 # Downloaded parts of the Windows folder
 app/python/
 app/ffmpeg.exe
