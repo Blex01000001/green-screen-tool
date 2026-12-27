@@ -108,6 +108,9 @@ class Pictures:
     def first(self):
         return self._read(self.files[0])
 
+    def frame(self, number):
+        return self._read(self.files[min(number, self.total) - 1])
+
 
 # ---------- reading and writing videos ----------
 
@@ -123,6 +126,19 @@ class Video:
 
     def first(self):
         return next(iter([*self.frames(("-frames:v", "1"))]), None)
+
+    def frame(self, number):
+        """One frame, counted from 1, or an earlier one when the video is shorter than it says."""
+        num, den = map(int, self.rate.split("/"))
+        number = min(number, self.total or number)
+        while number > 1:
+            # half a frame early, so that rounding does not skip it
+            start = ("-ss", f"{(number - 1.5) * den / num:.4f}")
+            found = [*frames(self.path, self.width, self.height, self.rate, ("-frames:v", "1"), start)]
+            if found:
+                return found[0]
+            number -= max(1, number // 20)
+        return self.first()
 
 
 def probe(path):
@@ -154,9 +170,9 @@ def length(path, rate):
     return max(1, round((hours * 3600 + minutes * 60 + seconds) * num / den))
 
 
-def frames(path, w, h, rate, only):
+def frames(path, w, h, rate, only, start=()):
     reader = subprocess.Popen(
-        [*QUIET, "-i", str(path), "-map", "0:v:0", "-r", rate, *only, "-pix_fmt", "rgb24",
+        [*QUIET, *start, "-i", str(path), "-map", "0:v:0", "-r", rate, *only, "-pix_fmt", "rgb24",
          "-f", "rawvideo", "-"],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
     )
@@ -338,7 +354,51 @@ def measure(path, name, pool, ahead, report):
     return {"name": name, "source": [w, h], "crop": new_crop(boxes, w, h)}
 
 
-def convert(path, result, character, pool, ahead, report):
+def read_look(values):
+    """The settings that a program sent, with the usual value for each one that is missing."""
+    try:
+        numbers = {
+            name: min(max(float(values[name]), low), high)
+            for name, (low, high) in keyer.LIMITS.items()
+            if name in values
+        }
+        if "shrink" in numbers:
+            numbers["shrink"] = round(numbers["shrink"])
+        return keyer.Look(**numbers, watermarks=values.get("watermarks", True) is not False)
+    except (TypeError, ValueError, AttributeError) as error:
+        raise Problem("讀不到去背的設定，請再試一次。") from error
+
+
+def adjust(path, character, report):
+    """Shows single frames to the program until it has decided on the settings.
+
+    Returns None when the program goes away instead.
+    """
+    source, background = open_source(path)
+    crop, size = crop_for(character, source.width, source.height)
+    report.send("adjust", total=source.total or sum(1 for _ in source.frames()))
+    number, frame = None, None
+    for line in sys.stdin.buffer:
+        try:
+            request = json.loads(line)
+            if "convert" in request:
+                return read_look(request["convert"])
+            wanted, output = max(1, int(request["preview"])), Path(request["output"])
+            look = read_look(request["settings"])
+        except (KeyError, TypeError, ValueError) as error:
+            raise Problem("讀不到去背的設定，請再試一次。") from error
+        if wanted != number:
+            number, frame = wanted, source.frame(wanted)
+        picture, _, _ = keyer.cut_out(frame, background, crop, size, look)
+        try:
+            Image.fromarray(picture).save(output, "PNG", compress_level=1)
+        except OSError as error:
+            raise Problem(SAVE_FAILED) from error
+        report.send("preview", frame=wanted)
+    return None
+
+
+def convert(path, result, character, pool, ahead, report, look=keyer.DEFAULT_LOOK):
     source, background = open_source(path)
     rate = source.rate
     crop, size = crop_for(character, source.width, source.height)
@@ -347,7 +407,7 @@ def convert(path, result, character, pool, ahead, report):
     out = writer(partial, size, rate)
     cut_at, faint, count, start = {}, [], 0, time.monotonic()
     try:
-        jobs = ((f, background, crop, size) for f in source.frames())
+        jobs = ((f, background, crop, size, look) for f in source.frames())
         for picture, touches, share in in_order(pool, _cut, jobs, ahead):
             try:
                 out.stdin.write(picture.tobytes())
@@ -388,6 +448,15 @@ def ask_for_files():
     return [a or b for a, b in re.findall(r'"([^"]+)"|(\S+)', line)] if '"' in line else [line]
 
 
+def ask_for_shrink():
+    _, most = keyer.LIMITS["shrink"]
+    while True:
+        answer = input(f"\n邊緣要往內縮幾格像素？0 到 {most}，直接按 Enter 是 0：").strip() or "0"
+        if answer.isdecimal() and int(answer) <= most:
+            return int(answer)
+        print("請輸入範圍內的數字。")
+
+
 def workers():
     # reading and encoding need a processor too
     return max(1, min(8, (os.cpu_count() or 2) - 1))
@@ -402,6 +471,7 @@ def run_for_program(arguments):
     who.add_argument("--new-character")
     parser.add_argument("--measure", type=Path)
     parser.add_argument("--replace", action="store_true")
+    parser.add_argument("--adjust", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("video", type=Path)
     options = parser.parse_args(arguments)
@@ -426,7 +496,12 @@ def run_for_program(arguments):
             if options.new_character is not None:
                 source = options.measure or options.video
                 character = measure(source, name, pool, count * 2, report)
-            convert(options.video, options.output, character, pool, count * 2, report)
+            look = keyer.DEFAULT_LOOK
+            if options.adjust:
+                look = adjust(options.video, character, report)
+                if look is None:
+                    return 1
+            convert(options.video, options.output, character, pool, count * 2, report, look)
         if character is not known:
             save_characters([c for c in characters if c is not known] + [character])
         report.send("finished")
@@ -443,6 +518,7 @@ def main():
         raise Problem("沒有收到影片。")
     characters = load_characters()
     character = choose(characters)
+    look = keyer.Look(shrink=ask_for_shrink())
     count, report = workers(), Console()
     failed = Counter()
     with mp.get_context("spawn").Pool(count) as pool:
@@ -455,7 +531,7 @@ def main():
                     measured = measure(path, character["name"], pool, count * 2, report)
                 convert(
                     path, free_name(path), measured if is_new else character,
-                    pool, count * 2, report,
+                    pool, count * 2, report, look,
                 )
             except Problem as problem:
                 print(f"\n  沒有完成：{problem}")
