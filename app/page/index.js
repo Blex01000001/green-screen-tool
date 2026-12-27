@@ -17,6 +17,10 @@ const patches = new Patches({
     preview.refresh();
   },
   showOriginal: () => preview.showOriginal(),
+  showResult: () => {
+    preview.pause();
+    preview.setView('result');
+  },
   showPicture: (index) => preview.showIndex(index),
   backgroundOf: (clip) => greens.get(clip && chosen(clip)?.[0])?.color,
   onRender: () => timeline.setPatches(patches.bars),
@@ -455,6 +459,10 @@ document.addEventListener('drop', (event) => {
   if (!isExporting) void addFolders(droppedFolders(event.dataTransfer));
 });
 
+find('clear-leftover').addEventListener('click', () => {
+  openTab('patch');
+  patches.clearSpot();
+});
 for (const id of ['ruler', 'film']) moveWithWheel(find(id), find('position'));
 find('rate').addEventListener('input', () => update());
 find('keyed').addEventListener('change', () => update());

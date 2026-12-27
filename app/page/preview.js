@@ -183,10 +183,10 @@ export class Preview {
       });
     }
     this.#canvas.dataset.keyed = '';
-    // The program covers the areas in the finished picture.
-    find('overlay').style.visibility = '';
-    if (this.#isKeyed && isResult && !this.#isPlaying && !isUnused) {
-      this.#timer = setTimeout(() => this.#showKeyed(frame, index), CALM);
+    this.#patches.setResult(false);
+    const isFinished = this.#isKeyed ? isResult : this.#patches.hasSpot(index);
+    if (isFinished && !this.#isPlaying && !isUnused) {
+      this.#timer = setTimeout(() => this.#showFinished(frame, index), CALM);
     }
   }
 
@@ -210,14 +210,17 @@ export class Preview {
     context.drawImage(image, 0, 0, width, height);
   }
 
-  async #showKeyed(frame, index) {
+  /** Lets the program remove the green screen, or only clear the spots, which the page cannot do. */
+  async #showFinished(frame, index) {
     this.#request = new AbortController();
     const { signal } = this.#request;
-    this.#describe('去背中…');
+    const isKeyed = this.#isKeyed;
+    this.#describe(isKeyed ? '去背中…' : '清除中…');
     try {
       const pictures = [frame.first, frame.picture];
       const request = {
         name: frame.clip.name,
+        keyed: isKeyed,
         look: this.#look.values,
         patches: this.#patches.at(index),
         pictures: pictures.map(({ file }) => ({ name: file.name, size: file.size })),
@@ -231,9 +234,10 @@ export class Preview {
       const image = await createImageBitmap(await response.blob());
       if (!signal.aborted) {
         this.#canvas.dataset.keyed = String(index);
-        find('overlay').style.visibility = 'hidden';
+        // The areas are covered in it already, but without a green screen they can still be moved.
+        this.#patches.setResult(isKeyed);
         this.#draw(frame, image);
-        this.#describe('去背結果');
+        this.#describe(isKeyed ? '去背結果' : '清除結果');
       }
       image.close();
     } catch (error) {

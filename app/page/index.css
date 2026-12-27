@@ -239,6 +239,19 @@ input[type='number']:invalid {
   fill-opacity: 0.5;
 }
 
+#overlay > .ring {
+  fill: transparent;
+  cursor: pointer;
+}
+
+#overlay > .ring:not(.selected) {
+  stroke-dasharray: 3 3;
+}
+
+#overlay.passive {
+  pointer-events: none;
+}
+
 #overlay > .unused {
   stroke-dasharray: 5 4;
 }
@@ -259,8 +272,8 @@ body:not([data-tab='patch']) #overlay > * {
   fill-opacity: 1;
 }
 
-.playing #overlay > .handle,
-body:not([data-tab='patch']) #overlay > :is(.handle, .unused) {
+.playing #overlay > :is(.handle, .ring),
+body:not([data-tab='patch']) #overlay > :is(.handle, .unused, .ring) {
   display: none;
 }
 
@@ -434,7 +447,8 @@ form {
   align-items: center;
 }
 
-#patch-tools {
+#patch-tools,
+#spot-tools {
   display: grid;
   gap: 10px;
 }
@@ -472,6 +486,25 @@ form {
   width: 12px;
   height: 12px;
   border: 1px solid var(--line);
+}
+
+#spot-tolerance {
+  flex: 1;
+  min-width: 0;
+}
+
+#spot-tolerance-text {
+  min-width: 2em;
+  text-align: right;
+}
+
+.leftover {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 
 #patch-color {

@@ -24,7 +24,7 @@ import numpy as np
 from PIL import Image
 
 import keyer
-from main import QUIET, SAVE_FAILED, Problem, read_look, read_patches, workers, writer
+from main import QUIET, SAVE_FAILED, Problem, read_color, read_look, read_patches, workers, writer
 
 PAGE = Path(__file__).resolve().parent / "page"
 FILES = {
@@ -235,15 +235,55 @@ class Export:
 
 
 def preview(body):
-    """One finished frame as PNG. The first picture of its folder gives the background."""
+    """One finished frame as PNG. The first picture of its folder gives the background.
+
+    With "keyed": false, only the patches are applied.
+    """
     request = body.request()
     first, wanted = (body.picture(listed) for listed in request["pictures"])
-    background = green_of(first, request["name"])
-    wanted = keyer.covered(wanted, read_patches(request), 1, background)
-    picture, _ = cut_out(even(wanted), background, read_look(request["look"]))
+    is_keyed = request.get("keyed") is not False
+    background = green_of(first, request["name"]) if is_keyed else keyer.background_of(first)[0]
+    wanted = even(keyer.covered(wanted, read_patches(request), 1, background))
+    if is_keyed:
+        picture, _ = cut_out(wanted, background, read_look(request["look"]))
+    else:
+        picture = wanted
     data = io.BytesIO()
     Image.fromarray(picture).save(data, "PNG", compress_level=1)
     return data.getvalue()
+
+
+def follow(body):
+    """Finds the small area at a place of the first picture, and the same one in the others.
+
+    Of the others, "after" pictures follow the first one, and the rest come before it, the
+    nearest one first. The answer has a place inside the area for each picture where it was
+    found, with the position of the picture in the request.
+    """
+    request = body.request()
+    listed, after = request["pictures"], int(request["after"])
+    x, y, tolerance = (float(request[name]) for name in ("x", "y", "tolerance"))
+    frame = body.picture(listed[0])
+    target = read_color(request["target"])
+    if target is None:
+        target = tuple(int(v) for v in frame[keyer.pixel_at(frame, x, y)])
+    found = keyer.spot_at(frame, x, y, target, tolerance)
+    if not found:
+        return {"points": [], "target": target, "large": found is False}
+    points = [[0, *keyer.point_in(found, frame.shape)]]
+
+    for numbers in (range(1, after + 1), range(after + 1, len(listed))):
+        spot = found
+        for number in numbers:
+            if spot is None:
+                # lost before, but the other direction comes after this
+                body.read(int(listed[number]["size"]))
+                continue
+            other = body.picture(listed[number])
+            spot = keyer.next_spot(other, spot, target, tolerance) if other.shape == frame.shape else None
+            if spot is not None:
+                points.append([number, *keyer.point_in(spot, other.shape)])
+    return {"points": points, "target": target, "large": False}
 
 
 def remove_old_videos():
@@ -333,6 +373,8 @@ class Handler(BaseHTTPRequestHandler):
                     "green": is_green(background, share),
                     "color": [int(v) for v in background.round()],
                 }
+            elif self.path == "/follow":
+                value = follow(body)
             elif self.path == "/export":
                 value = self.server.export.run(body)
             elif self.path == "/cancel":

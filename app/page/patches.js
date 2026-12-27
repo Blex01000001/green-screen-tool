@@ -1,4 +1,7 @@
-const NAMES = { rectangle: '方形', ellipse: '橢圓形' };
+import { SERVER_GONE, body, send } from './server.js';
+
+const AREAS = ['rectangle', 'ellipse'];
+const NAMES = { rectangle: '方形', ellipse: '橢圓形', spot: '小塊' };
 /** The sides that each handle moves: x, then y. */
 const HANDLES = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 const CURSORS = ['nwse', 'ns', 'nesw', 'ew', 'ew', 'nesw', 'ns', 'nwse'];
@@ -7,6 +10,27 @@ const MIN_DRAG = 4;
 const HANDLE_SIZE = 9;
 /** A smaller patch only has handles at its corners, outside of it, so that it can be seen and moved. */
 const SMALL_PATCH = 4 * HANDLE_SIZE;
+/** The ring around a spot, which must not hide it. */
+const RING_RADIUS = 14;
+/** How far the colors of a spot may be from the one that was clicked, unless it is changed. */
+const USUAL_TOLERANCE = 70;
+
+/** The buttons that wait for something on the picture, and what for. */
+const MODES = {
+  'add-rectangle': 'rectangle',
+  'add-ellipse': 'ellipse',
+  'add-spot': 'spot',
+  'spot-more': 'more',
+  'pick-color': 'pick',
+};
+const HINTS = {
+  null: '蓋住固定位置上多餘的東西，或點掉會移動的小塊。原本的圖片不會被改動。',
+  rectangle: '在畫面上拖出要蓋住的範圍，按 Esc 取消。',
+  ellipse: '在畫面上拖出要蓋住的範圍，按 Esc 取消。',
+  spot: '點一下沒去掉的小塊，前後的張會一起找。按 Esc 取消。',
+  more: '換到漏掉的張，再點一下同一塊。按 Esc 取消。',
+  pick: '在畫面上點一下要用的顏色，按 Esc 取消。',
+};
 
 const find = (id) => document.getElementById(id);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -18,10 +42,14 @@ const fromHex = (text) => [1, 3, 5].map((index) => parseInt(text.slice(index, in
  * shares of the picture, a `color`, or null for that of the background, and `spans`, or null
  * for all pictures. A span has a `clip` and counts its pictures in the whole folder, so
  * that it stays with them when folders are moved or other pictures are chosen.
+ *
+ * A spot is a small area of one color that moves. It has a `target` color, a `tolerance`,
+ * and `points`: from each picture where it is cleared to a place inside it, `[x, y]`.
  */
 export class Patches {
   #onChange;
   #showOriginal;
+  #showResult;
   #showPicture;
   #backgroundOf;
   #onRender;
@@ -29,32 +57,40 @@ export class Patches {
   #overlay = find('overlay');
   #patches = [];
   #selected = null;
-  /** What the next click or drag does: a shape to draw, 'pick' for a color, or null. */
+  /**
+   * What the next click or drag does: an area to draw, 'pick' for a color, 'spot' for a new
+   * spot, 'more' for pictures that the selected spot lacks, or null.
+   */
   #mode = null;
   /** Where the pointer went down, the box at that time, and the handle or null. */
   #drag = null;
   #frames = [];
   #index = 0;
+  /** Whether the picture in view has no background any more, so that nothing has to be drawn. */
+  #isResult = false;
+  #isSearching = false;
+  /** Tells what came of the last search. Empty when there is nothing to tell. */
+  #note = '';
 
   /**
-   * `showOriginal()` shows the picture before the green screen is removed, `showPicture(index)`
-   * another one, and `backgroundOf(clip)` gives a color or undefined. `onRender()` is called
+   * `showOriginal()` shows the picture before the green screen is removed, `showResult()` the
+   * one after it, `showPicture(index)` another one, and `backgroundOf(clip)` gives a color or undefined. `onRender()` is called
    * when `bars` may be different.
    */
-  constructor({ onChange, showOriginal, showPicture, backgroundOf, onRender }) {
+  constructor({ onChange, showOriginal, showResult, showPicture, backgroundOf, onRender }) {
     this.#onChange = onChange;
     this.#showOriginal = showOriginal;
+    this.#showResult = showResult;
     this.#showPicture = showPicture;
     this.#backgroundOf = backgroundOf;
     this.#onRender = onRender;
-    for (const shape of Object.keys(NAMES)) {
-      find(`add-${shape}`).addEventListener('click', () =>
-        this.#setMode(this.#mode === shape ? null : shape),
-      );
+    for (const [id, mode] of Object.entries(MODES)) {
+      find(id).addEventListener('click', () => this.#setMode(this.#mode === mode ? null : mode));
     }
-    find('pick-color').addEventListener('click', () =>
-      this.#setMode(this.#mode === 'pick' ? null : 'pick'),
-    );
+    find('spot-drop').addEventListener('click', () => this.#keepPoints((isHere) => !isHere));
+    find('spot-only').addEventListener('click', () => this.#keepPoints((isHere) => isHere));
+    find('spot-tolerance').addEventListener('input', () => this.#showTolerance());
+    find('spot-tolerance').addEventListener('change', () => void this.#changeTolerance());
     for (const id of ['patch-green', 'patch-colored']) {
       find(id).addEventListener('change', () =>
         this.#edit({ color: find('patch-green').checked ? null : fromHex(find('patch-color').value) }),
@@ -88,8 +124,25 @@ export class Patches {
     const isSameClip = this.#frames[index]?.clip === this.#frames[this.#index]?.clip;
     this.#index = index;
     // The list would lose clicks if it was made again for each picture while playing.
-    if (isSameClip) this.#renderOverlay();
-    else this.render();
+    if (isSameClip) {
+      this.#renderSpotTools();
+      this.#renderOverlay();
+    } else this.render();
+  }
+
+  /** Has to be called when the picture in view changes between with and without background. */
+  setResult(isResult) {
+    this.#isResult = isResult;
+    this.#renderOverlay();
+  }
+
+  /** Waits for a click on a spot. */
+  clearSpot() {
+    if (this.#frames.length > 0) this.#setMode('spot');
+  }
+
+  hasSpot(index) {
+    return this.#patches.some((patch) => patch.shape === 'spot' && this.#isUsed(patch, index));
   }
 
   /** What the timeline shows: for each patch its name, color and places in the video. */
@@ -112,20 +165,36 @@ export class Patches {
   at(index) {
     return this.#patches
       .filter((patch) => this.#isUsed(patch, index))
-      .map(({ spans, ...patch }) => patch);
+      .map(({ spans, ...patch }) =>
+        patch.shape === 'spot'
+          ? { ...patch, points: [[1, ...patch.points.get(this.#frames[index].picture)]] }
+          : patch,
+      );
   }
 
   /** The patches for the video. */
   get values() {
     return this.#patches
-      .map(({ spans, ...patch }) => ({ ...patch, frames: spans && this.#numbersOf({ spans }) }))
-      .filter(({ frames }) => frames === null || frames.length > 0);
+      .filter((patch) => patch.spans === null || this.#numbersOf(patch).length > 0)
+      .map((patch) => {
+        if (patch.shape === 'spot') return { ...patch, points: this.#pointsOf(patch) };
+        const { spans, ...area } = patch;
+        return { ...area, frames: spans && this.#numbersOf(patch) };
+      });
   }
 
-  #isUsed({ spans }, index) {
+  /** The points of a spot with the places of their pictures in the video. */
+  #pointsOf({ points }) {
+    return this.#frames.flatMap(({ picture }, index) =>
+      points.has(picture) ? [[index + 1, ...points.get(picture)]] : [],
+    );
+  }
+
+  #isUsed({ spans, points }, index) {
     if (spans === null) return true;
     const frame = this.#frames[index];
     if (frame === undefined) return false;
+    if (points) return points.has(frame.picture);
     const number = frame.clip.pictures.indexOf(frame.picture) + 1;
     return spans.some(
       ({ clip, first, last }) => clip === frame.clip && number >= first && number <= last,
@@ -155,13 +224,17 @@ export class Patches {
   }
 
   #changed() {
+    this.#note = '';
     this.render();
     this.#onChange();
   }
 
   #setMode(mode) {
     this.#mode = mode;
-    if (mode !== null) this.#showOriginal();
+    this.#note = '';
+    // What is left over can only be seen without the background.
+    if (mode === 'spot' || mode === 'more') this.#showResult();
+    else if (mode !== null) this.#showOriginal();
     this.render();
   }
 
@@ -184,6 +257,114 @@ export class Patches {
     this.#edit({ spans: this.#spansOf(first, last) });
   }
 
+  /** Leaves out pictures of the selected spot, but never all of them. */
+  #keepPoints(isKept) {
+    const current = this.#frames[this.#index]?.picture;
+    const points = [...this.#selected.points].filter(([picture]) => isKept(picture === current));
+    if (points.length > 0) this.#edit({ points: new Map(points) });
+  }
+
+  /**
+   * Lets the program look for a spot at `place` in the picture with this index, and in the ones
+   * around it unless `isSingle`. Gives `target` and `points`, or null after telling what is wrong.
+   */
+  async #search({ index, place: [x, y], tolerance, target, isSingle }) {
+    if (this.#isSearching) return null;
+    const sizeOf = ({ picture: { width, height } }) => `${width}x${height}`;
+    const all = this.#frames;
+    const isOther = (frame) => sizeOf(frame) !== sizeOf(all[index]);
+    const next = isSingle ? [] : all.slice(index + 1);
+    const earlier = isSingle ? [] : all.slice(0, index).reverse();
+    // Pictures of another size do not go together.
+    const [after, before] = [next, earlier].map((frames) => {
+      const end = frames.findIndex(isOther);
+      return end < 0 ? frames : frames.slice(0, end);
+    });
+    const pictures = [all[index], ...after, ...before].map(({ picture }) => picture);
+    this.#isSearching = true;
+    this.#note = isSingle ? '檢查中…' : '正在前後的張裡找同一塊…';
+    this.render();
+    let result = null;
+    let problem = '';
+    try {
+      const request = {
+        x,
+        y,
+        tolerance,
+        target,
+        after: after.length,
+        pictures: pictures.map(({ file }) => ({ name: file.name, size: file.size })),
+      };
+      const response = await send('/follow', body(request, pictures));
+      const answer = await response.json();
+      if (response.ok) result = answer;
+      else problem = answer.problem ?? SERVER_GONE;
+    } catch (error) {
+      console.error(error);
+      problem = SERVER_GONE;
+    }
+    this.#isSearching = false;
+    if (result?.large) {
+      problem = '選到的範圍太大，沒有清除。這個功能只清小塊，大塊的請用方形或橢圓形蓋住。';
+    } else if (result?.points.length === 0) {
+      problem =
+        target === null
+          ? '這裡找不到可以清除的小塊，請再點一次。'
+          : '這裡沒有顏色相近的小塊。顏色不同的請按「點選清除」另外加一塊。';
+    }
+    this.#note = problem;
+    this.render();
+    if (problem) return null;
+    const points = result.points.map(([number, ...point]) => [pictures[number], point]);
+    return { target: result.target, points: new Map(points) };
+  }
+
+  /** Adds the spot at this place, or the pictures that the selected spot lacks. */
+  async #addSpot({ x, y }) {
+    const index = this.#index;
+    const { picture } = this.#frames[index];
+    const known = this.#mode === 'more' ? this.#selected : null;
+    const tolerance = known?.tolerance ?? USUAL_TOLERANCE;
+    const found = await this.#search({
+      index,
+      place: [x, y],
+      tolerance,
+      target: known?.target ?? null,
+      isSingle: false,
+    });
+    if (found === null) return;
+    let patch = known;
+    if (known === null) {
+      patch = { shape: 'spot', ...found, tolerance, color: null };
+      this.#patches.push(patch);
+    } else if (this.#patches.includes(known)) {
+      // Other pictures that were found before stay as they are.
+      const here = found.points.get(picture);
+      known.points = new Map([...found.points, ...known.points, [picture, here]]);
+    } else return;
+    this.#selected = patch;
+    this.#mode = null;
+    this.#changed();
+  }
+
+  #showTolerance() {
+    find('spot-tolerance-text').textContent = find('spot-tolerance').value;
+  }
+
+  async #changeTolerance() {
+    const patch = this.#selected;
+    const tolerance = find('spot-tolerance').valueAsNumber;
+    const { target, points } = patch;
+    const isHere = this.#isUsed(patch, this.#index);
+    const index = isHere ? this.#index : (this.#numbersOf(patch)[0]?.[0] ?? 0) - 1;
+    if (index < 0) return this.render();
+    const place = points.get(this.#frames[index].picture);
+    // Otherwise nothing would be cleared, without any hint why.
+    if ((await this.#search({ index, place, tolerance, target, isSingle: true })) === null) return;
+    patch.tolerance = tolerance;
+    this.#changed();
+  }
+
   #remove(patch) {
     this.#patches = this.#patches.filter((other) => other !== patch);
     if (this.#selected === patch) this.#selected = null;
@@ -194,7 +375,8 @@ export class Patches {
   #select(patch) {
     this.#selected = patch;
     this.#mode = null;
-    this.#showOriginal();
+    this.#note = '';
+    if (patch.shape !== 'spot') this.#showOriginal();
     const [first] = this.#numbersOf(patch);
     if (first !== undefined && !this.#isUsed(patch, this.#index)) this.#showPicture(first[0] - 1);
     this.render();
@@ -209,17 +391,11 @@ export class Patches {
   #renderPanel() {
     const selected = this.#selected;
     const isEmpty = this.#frames.length === 0;
-    for (const shape of Object.keys(NAMES)) {
-      find(`add-${shape}`).disabled = isEmpty;
-      find(`add-${shape}`).setAttribute('aria-pressed', String(this.#mode === shape));
+    for (const [id, mode] of Object.entries(MODES)) {
+      find(id).disabled = isEmpty;
+      find(id).setAttribute('aria-pressed', String(this.#mode === mode));
     }
-    find('pick-color').setAttribute('aria-pressed', String(this.#mode === 'pick'));
-    find('patch-hint').textContent =
-      this.#mode === 'pick'
-        ? '在畫面上點一下要用的顏色，按 Esc 取消。'
-        : this.#mode !== null
-          ? '在畫面上拖出要蓋住的範圍，按 Esc 取消。'
-          : '蓋住固定位置上多餘的東西。原本的圖片不會被改動。';
+    find('patch-hint').textContent = this.#note || HINTS[this.#mode];
 
     find('patch-list').hidden = this.#patches.length === 0;
     find('patch-list').replaceChildren(
@@ -249,6 +425,13 @@ export class Patches {
     find('patch-green').checked = color === null;
     find('patch-colored').checked = color !== null;
     if (color !== null) find('patch-color').value = toHex(color);
+    const isSpot = selected.shape === 'spot';
+    find('area-tools').hidden = isSpot;
+    find('spot-tools').hidden = !isSpot;
+    if (isSpot) {
+      this.#renderSpotTools();
+      return;
+    }
     find('patch-always').checked = spans === null;
     find('patch-sometimes').checked = spans !== null;
     const numbers = this.#numbersOf(selected);
@@ -258,6 +441,19 @@ export class Patches {
       input.disabled = spans === null;
       input.value = spans === null ? '' : (number ?? '');
     }
+  }
+
+  #renderSpotTools() {
+    const patch = this.#selected;
+    if (patch?.shape !== 'spot') return;
+    const isHere = this.#isUsed(patch, this.#index);
+    for (const id of ['spot-drop', 'spot-only']) {
+      find(id).disabled = !isHere || patch.points.size === 1 || this.#isSearching;
+    }
+    find('spot-more').disabled = this.#isSearching;
+    find('spot-tolerance').disabled = this.#isSearching;
+    if (!this.#isSearching) find('spot-tolerance').valueAsNumber = patch.tolerance;
+    this.#showTolerance();
   }
 
   #describe(patch) {
@@ -276,11 +472,19 @@ export class Patches {
     const { width, height } = this.#canvas;
     this.#overlay.setAttribute('viewBox', `0 0 ${width} ${height}`);
     this.#overlay.classList.toggle('aiming', this.#mode !== null);
+    this.#overlay.classList.toggle('passive', this.#isResult && this.#mode === null);
     const selected = this.#selected;
+    const scale = this.#canvas.clientWidth / width || 1;
     this.#overlay.replaceChildren();
     this.#patches.forEach((patch, index) => {
       const isUsed = this.#isUsed(patch, this.#index);
       if (!isUsed && patch !== selected) return;
+      if (patch.shape === 'spot') {
+        // The result only needs a mark for the selected one.
+        if (isUsed && (patch === selected || !this.#isResult)) this.#renderRing(patch, index, scale);
+        return;
+      }
+      if (this.#isResult) return;
       const shape = newShape(patch.shape);
       place(shape, this.#toCanvas(patch));
       shape.dataset.patch = String(index);
@@ -289,8 +493,7 @@ export class Patches {
       shape.style.fill = isUsed ? this.#colorOf(patch) : 'transparent';
       this.#overlay.append(shape);
     });
-    if (selected === null || this.#mode !== null) return;
-    const scale = this.#canvas.clientWidth / width || 1;
+    if (!isArea(selected) || this.#mode !== null || this.#isResult) return;
     const box = this.#toCanvas(selected);
     const size = HANDLE_SIZE / scale;
     const isSmall = Math.min(box.width, box.height) * scale < SMALL_PATCH;
@@ -309,6 +512,22 @@ export class Patches {
       handle.style.cursor = `${CURSORS[index]}-resize`;
       this.#overlay.append(handle);
     });
+  }
+
+  #renderRing(patch, index, scale) {
+    const [x, y] = patch.points.get(this.#frames[this.#index].picture);
+    const radius = RING_RADIUS / scale;
+    const ring = newShape('ellipse');
+    place(ring, {
+      x: x * this.#canvas.width - radius,
+      y: y * this.#canvas.height - radius,
+      width: 2 * radius,
+      height: 2 * radius,
+    });
+    ring.dataset.patch = String(index);
+    ring.classList.add('ring');
+    ring.classList.toggle('selected', patch === this.#selected);
+    this.#overlay.append(ring);
   }
 
   #toCanvas({ x, y, width, height }) {
@@ -341,14 +560,21 @@ export class Patches {
       this.#edit({ color: this.#colorAt(start) });
       return;
     }
+    if (this.#mode === 'spot' || this.#mode === 'more') {
+      void this.#addSpot(start);
+      return;
+    }
     if (this.#mode !== null) {
       this.#drag = { start, box: null, handle: null };
-    } else if (dataset.handle !== undefined && this.#selected !== null) {
+    } else if (dataset.handle !== undefined && isArea(this.#selected)) {
       this.#drag = { start, box: { ...this.#selected }, handle: HANDLES[dataset.handle] };
     } else if (dataset.patch !== undefined) {
       this.#selected = this.#patches[dataset.patch];
-      this.#drag = { start, box: { ...this.#selected }, handle: null };
+      this.#note = '';
       this.render();
+      // The program found the place of a spot.
+      if (!isArea(this.#selected)) return;
+      this.#drag = { start, box: { ...this.#selected }, handle: null };
     } else {
       this.#selected = null;
       this.render();
@@ -405,7 +631,7 @@ export class Patches {
       [0, 0];
     if (event.key === 'Delete' || event.key === 'Backspace') {
       this.#remove(patch);
-    } else if (x !== 0 || y !== 0) {
+    } else if (isArea(patch) && (x !== 0 || y !== 0)) {
       const step = event.shiftKey ? 10 : 1;
       this.#edit({
         x: clamp(patch.x + (x * step) / this.#canvas.width, 0, 1 - patch.width),
@@ -414,6 +640,10 @@ export class Patches {
     } else return;
     event.preventDefault();
   };
+}
+
+function isArea(patch) {
+  return patch !== null && AREAS.includes(patch.shape);
 }
 
 /** The box after its handle, or all of it, was moved to `x` and `y`. */
