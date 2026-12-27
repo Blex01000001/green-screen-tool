@@ -478,6 +478,7 @@ async function exportVideo() {
       pictures: part.pictures.map(({ file }) => ({ name: file.name, size: file.size })),
     })),
   };
+  if (find('with-record').checked) request.record = readRecord().record;
   const save = find('save');
   save.hidden = true;
   setStatus('準備中…');
@@ -541,12 +542,25 @@ find('folder').addEventListener('change', ({ target }) => {
   void addFolders(foldersOf(files));
 });
 
+// The browser remembers it for the next video, because it is about what others may see.
+const WITHOUT_RECORD = 'without-record';
+find('with-record').checked = localStorage.getItem(WITHOUT_RECORD) === null;
+find('with-record').addEventListener('change', ({ target }) => {
+  if (target.checked) localStorage.removeItem(WITHOUT_RECORD);
+  else localStorage.setItem(WITHOUT_RECORD, 'true');
+});
+
+const isVideo = ({ type }) => type === 'video/mp4' || type === 'video/webm';
 const hasFiles = (event) => event.dataTransfer?.types.includes('Files');
 document.addEventListener('dragover', (event) => {
   if (!hasFiles(event)) return;
   event.preventDefault();
   if (isExporting) event.dataTransfer.dropEffect = 'none';
-  else find('drop').hidden = false;
+  else {
+    const isRecord = [...event.dataTransfer.items].some(isVideo);
+    find('drop').textContent = isRecord ? '放開就會打開影片裡的編輯紀錄' : '放開就會加入';
+    find('drop').hidden = false;
+  }
 });
 document.addEventListener('dragleave', (event) => {
   if (event.relatedTarget === null) find('drop').hidden = true;
@@ -555,7 +569,10 @@ document.addEventListener('drop', (event) => {
   find('drop').hidden = true;
   if (!hasFiles(event)) return;
   event.preventDefault();
-  if (!isExporting) void addFolders(droppedFolders(event.dataTransfer));
+  if (isExporting) return;
+  const video = [...event.dataTransfer.files].find(isVideo);
+  if (video) void records.openVideo(video);
+  else void addFolders(droppedFolders(event.dataTransfer));
 });
 
 for (const id of ['ruler', 'film']) moveWithWheel(find(id), find('position'));
