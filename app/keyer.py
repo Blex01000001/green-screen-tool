@@ -5,7 +5,7 @@ from typing import NamedTuple
 import numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt as edt
-from scipy.ndimage import gaussian_filter, label, maximum_filter, minimum_filter
+from scipy.ndimage import gaussian_filter, label, maximum_filter
 
 # Where generators such as Kling print their watermark, as shares of the frame: x0, y0, x1, y1.
 WATERMARKS = ((0.0, 0.0, 0.09, 0.13), (0.78, 0.89, 1.0, 1.0))
@@ -15,7 +15,7 @@ class Look(NamedTuple):
     """What a person can adjust. Lengths are in pixels."""
 
     # how far the outline moves inwards
-    shrink: int = 0
+    shrink: float = 0
     # how far the outline is blurred
     feather: float = 0
     # in percent: pixels that are character by less than this become clear
@@ -104,6 +104,37 @@ def bounds(frame, background):
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
+def shrunk(alpha, distance):
+    """Moves the outline inwards by this many pixels, just as far on slopes as on straight lines.
+
+    The smallest value of a square around each pixel would take 1.4 times as much from slopes.
+    """
+    while distance > 0:
+        step = min(distance, 1)
+        distance -= step
+        slope = step * 0.5**0.5
+        # nothing is taken away where the picture itself cuts the character off
+        wide = np.pad(alpha, 1, mode="edge")
+        alpha = alpha.copy()
+        for dy, dx in ((0, step), (step, 0), (slope, slope), (slope, -slope)):
+            for sign in (1, -1):
+                np.minimum(alpha, moved(wide, dy * sign, dx * sign), out=alpha)
+    return alpha
+
+
+def moved(wide, dy, dx):
+    """The picture without its border of one pixel, read this far beside each pixel (up to 1)."""
+    h, w = wide.shape[0] - 2, wide.shape[1] - 2
+    y, x = (1 if dy >= 0 else -1), (1 if dx >= 0 else -1)
+    dy, dx = np.float32(abs(dy)), np.float32(abs(dx))
+    part = lambda row, column: wide[1 + row : 1 + row + h, 1 + column : 1 + column + w]
+    here = part(0, 0) if dx == 0 else part(0, 0) * (1 - dx) + part(0, x) * dx
+    if dy == 0:
+        return here
+    there = part(y, 0) if dx == 0 else part(y, 0) * (1 - dx) + part(y, x) * dx
+    return here * (1 - dy) + there * dy
+
+
 def cut_out(frame, background, crop, size, look=DEFAULT_LOOK):
     """Returns the RGBA picture, the crop sides it touches, and the share of see-through inside."""
     x, y, w, h = crop
@@ -158,7 +189,7 @@ def cut_out(frame, background, crop, size, look=DEFAULT_LOOK):
     al[al < 0.02] = 0
     rgb = np.clip(premultiplied / np.maximum(al[..., None], 0.02), 0, 255)
     if look.shrink:
-        al = minimum_filter(al, 2 * look.shrink + 1, mode="nearest")
+        al = shrunk(al, look.shrink)
     # Clear pixels take a colour that stays visible. Any other one, such as that of an outline
     # that was just taken away, would come back through the half resolution colour of the video.
     if (al >= 0.1).any():

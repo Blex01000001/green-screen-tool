@@ -47,9 +47,14 @@ The first one writes frame 12, counted from 1, as it would be in the finished vi
 to a PNG file with transparency. It can be sent any number of times. The second one
 starts the conversion. Closing stdin before that ends the run.
 
+Single frames can have settings of their own, which `"frames": true` in
+`interface.json` announces. They replace those in `convert` completely:
+
+    {"convert": {"shrink": 1}, "frames": [{"frame": 12, "settings": {"shrink": 2}}]}
+
 | setting | meaning | from | to | usual |
 | --- | --- | --- | --- | --- |
-| `shrink` | pixels that the outline moves inwards, whole numbers | 0 | 10 | 0 |
+| `shrink` | pixels that the outline moves inwards | 0 | 10 | 0 |
 | `feather` | pixels that the outline is blurred | 0 | 5 | 0 |
 | `clear` | percent: what is character by less than this becomes clear | 0 | 45 | 10 |
 | `solid` | percent: what is background by less than this becomes solid | 0 | 30 | 5 |
