@@ -23,8 +23,15 @@ const MODES = {
   'spot-more': 'more',
   'pick-color': 'pick',
 };
+/** The elements for each kind of patch. */
+const PANELS = {
+  area: { tab: 'patch', group: '修補', hint: 'patch-hint', list: 'patch-list', tools: 'area-tools' },
+  spot: { tab: 'key', group: '去背', hint: 'spot-hint', list: 'spot-list', tools: 'spot-tools' },
+};
+const AREA_HINT = '蓋住固定位置上多餘的東西。原本的圖片不會被改動。';
+const KEYED_SPOT_HINT = '點一下角色身上沒去掉的小塊，例如手臂和身體之間的白塊，前後的張會一起清掉。';
+const SPOT_HINT = '沒有開啟去除綠幕時，點到的小塊會塗成背景的顏色，前後的張會一起塗。';
 const HINTS = {
-  null: '蓋住固定位置上多餘的東西，或點掉會移動的小塊。原本的圖片不會被改動。',
   rectangle: '在畫面上拖出要蓋住的範圍，按 Esc 取消。',
   ellipse: '在畫面上拖出要蓋住的範圍，按 Esc 取消。',
   spot: '點一下沒去掉的小塊，前後的張會一起找。按 Esc 取消。',
@@ -68,14 +75,16 @@ export class Patches {
   #index = 0;
   /** Whether the picture in view has no background any more, so that nothing has to be drawn. */
   #isResult = false;
+  /** Whether the green screen is removed from the video. */
+  #isKeyed = false;
   #isSearching = false;
   /** Tells what came of the last search. Empty when there is nothing to tell. */
   #note = '';
 
   /**
    * `showOriginal()` shows the picture before the green screen is removed, `showResult()` the
-   * one after it, `showPicture(index)` another one, and `backgroundOf(clip)` gives a color or undefined. `onRender()` is called
-   * when `bars` may be different.
+   * one after it, `showPicture(index)` another one, and `backgroundOf(clip)` gives a color or
+   * undefined. `onRender()` is called when `bars` may be different.
    */
   constructor({ onChange, showOriginal, showResult, showPicture, backgroundOf, onRender }) {
     this.#onChange = onChange;
@@ -114,9 +123,10 @@ export class Patches {
     new ResizeObserver(() => this.#renderOverlay()).observe(this.#canvas);
   }
 
-  /** All chosen pictures in order, each with its `clip`. */
-  set(frames) {
+  /** All chosen pictures in order, each with its `clip`, and whether the green screen is removed. */
+  set(frames, isKeyed) {
     this.#frames = frames;
+    this.#isKeyed = isKeyed;
     this.render();
   }
 
@@ -194,13 +204,34 @@ export class Patches {
 
   /** What the timeline shows: for each patch its name, color and places in the video. */
   get bars() {
-    return this.#patches.map((patch, index) => ({
+    return Object.keys(PANELS).flatMap((kind) => this.#barsOf(kind));
+  }
+
+  #barsOf(kind) {
+    const { tab, group } = PANELS[kind];
+    return this.#listed(kind).map((patch, index) => ({
       name: `${index + 1}. ${NAMES[patch.shape]}`,
+      tab,
+      group,
       color: this.#colorOf(patch),
       parts: patch.spans === null ? [[1, this.#frames.length]] : this.#numbersOf(patch),
       isSelected: patch === this.#selected,
       select: () => this.#select(patch),
     }));
+  }
+
+  #listed(kind) {
+    return this.#patches.filter((patch) => kindOf(patch) === kind);
+  }
+
+  /** Has to be called when another tab opens. Only patches of this tab can stay selected. */
+  openTab(name) {
+    this.leave();
+    const kind = Object.keys(PANELS).find((each) => PANELS[each].tab === name);
+    if (kind === undefined || this.#selected === null || kindOf(this.#selected) === kind) return;
+    this.#selected = null;
+    this.#note = '';
+    this.render();
   }
 
   /** Stops waiting for a click or a drag on the picture. */
@@ -282,7 +313,13 @@ export class Patches {
     // What is left over can only be seen without the background.
     if (mode === 'spot' || mode === 'more') this.#showResult();
     else if (mode !== null) this.#showOriginal();
+    else this.#showSpots();
     this.render();
+  }
+
+  /** Goes back to the picture without background after a color was picked for a spot. */
+  #showSpots() {
+    if (this.#selected?.shape === 'spot') this.#showResult();
   }
 
   /** Changes the selected patch. */
@@ -355,7 +392,7 @@ export class Patches {
     }
     this.#isSearching = false;
     if (result?.large) {
-      problem = '選到的範圍太大，沒有清除。這個功能只清小塊，大塊的請用方形或橢圓形蓋住。';
+      problem = '選到的範圍太大，沒有清除。這個功能只清小塊，大塊的請到「修補」用方形或橢圓形蓋住。';
     } else if (result?.points.length === 0) {
       problem =
         target === null
@@ -445,15 +482,47 @@ export class Patches {
       find(id).disabled = isEmpty;
       find(id).setAttribute('aria-pressed', String(this.#mode === mode));
     }
-    find('patch-hint').textContent = this.#note || HINTS[this.#mode];
+    const isSpotMode =
+      this.#mode === 'pick' ? selected?.shape === 'spot' : ['spot', 'more'].includes(this.#mode);
+    const usual = this.#isKeyed ? KEYED_SPOT_HINT : SPOT_HINT;
+    // Only a search for a spot leaves a note.
+    find('spot-hint').textContent = this.#note || (isSpotMode ? HINTS[this.#mode] : usual);
+    find('patch-hint').textContent =
+      this.#mode === null || isSpotMode ? AREA_HINT : HINTS[this.#mode];
+    for (const [kind, { list, tools }] of Object.entries(PANELS)) {
+      this.#renderList(find(list), this.#listed(kind));
+      find(tools).hidden = selected === null || kindOf(selected) !== kind;
+    }
+    if (selected === null) return;
+    const tools = find(PANELS[kindOf(selected)].tools);
+    if (find('fill').parentElement !== tools) tools.prepend(find('fill'));
+    const { color, spans } = selected;
+    find('patch-green').checked = color === null;
+    find('patch-colored').checked = color !== null;
+    if (color !== null) find('patch-color').value = toHex(color);
+    if (selected.shape === 'spot') {
+      this.#renderSpotTools();
+      return;
+    }
+    find('patch-always').checked = spans === null;
+    find('patch-sometimes').checked = spans !== null;
+    const numbers = this.#numbersOf(selected);
+    for (const [id, number] of [['patch-from', numbers[0]?.[0]], ['patch-to', numbers.at(-1)?.[1]]]) {
+      const input = find(id);
+      input.max = Math.max(1, this.#frames.length);
+      input.disabled = spans === null;
+      input.value = spans === null ? '' : (number ?? '');
+    }
+  }
 
-    find('patch-list').hidden = this.#patches.length === 0;
-    find('patch-list').replaceChildren(
-      ...this.#patches.map((patch, index) => {
+  #renderList(list, patches) {
+    list.hidden = patches.length === 0;
+    list.replaceChildren(
+      ...patches.map((patch, index) => {
         const label = `${index + 1}. ${NAMES[patch.shape]}`;
         const choose = document.createElement('button');
         choose.type = 'button';
-        choose.setAttribute('aria-pressed', String(patch === selected));
+        choose.setAttribute('aria-pressed', String(patch === this.#selected));
         const swatch = document.createElement('span');
         swatch.className = 'swatch';
         swatch.style.background = this.#colorOf(patch);
@@ -468,29 +537,6 @@ export class Patches {
         return row;
       }),
     );
-
-    find('patch-tools').hidden = selected === null;
-    if (selected === null) return;
-    const { color, spans } = selected;
-    find('patch-green').checked = color === null;
-    find('patch-colored').checked = color !== null;
-    if (color !== null) find('patch-color').value = toHex(color);
-    const isSpot = selected.shape === 'spot';
-    find('area-tools').hidden = isSpot;
-    find('spot-tools').hidden = !isSpot;
-    if (isSpot) {
-      this.#renderSpotTools();
-      return;
-    }
-    find('patch-always').checked = spans === null;
-    find('patch-sometimes').checked = spans !== null;
-    const numbers = this.#numbersOf(selected);
-    for (const [id, number] of [['patch-from', numbers[0]?.[0]], ['patch-to', numbers.at(-1)?.[1]]]) {
-      const input = find(id);
-      input.max = Math.max(1, this.#frames.length);
-      input.disabled = spans === null;
-      input.value = spans === null ? '' : (number ?? '');
-    }
   }
 
   #renderSpotTools() {
@@ -610,6 +656,7 @@ export class Patches {
     if (this.#mode === 'pick') {
       this.#mode = null;
       this.#edit({ color: this.#colorAt(start) });
+      this.#showSpots();
       return;
     }
     if (this.#mode === 'spot' || this.#mode === 'more') {
@@ -696,6 +743,10 @@ export class Patches {
 
 function isArea(patch) {
   return patch !== null && AREAS.includes(patch.shape);
+}
+
+function kindOf({ shape }) {
+  return shape === 'spot' ? 'spot' : 'area';
 }
 
 /** The box after its handle, or all of it, was moved to `x` and `y`. */

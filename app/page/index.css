@@ -138,7 +138,7 @@ input[type='number']:invalid {
 }
 
 #views label,
-#patch-tools label {
+.patch-tools label {
   display: flex;
   gap: 4px;
   align-items: center;
@@ -146,7 +146,7 @@ input[type='number']:invalid {
 }
 
 #views input,
-#patch-tools label input {
+.patch-tools label input {
   margin: 0;
 }
 
@@ -279,20 +279,23 @@ input[type='number']:invalid {
   fill: #fff;
 }
 
-/* Only the finished picture counts while it plays, and in the other tabs. */
+/* Only the finished picture counts while it plays, and in the tabs without patches. */
 .playing #overlay,
-body:not([data-tab='patch']) #overlay {
+body:not([data-tab='patch'], [data-tab='key']) #overlay {
   pointer-events: none;
 }
 
 .playing #overlay > *,
-body:not([data-tab='patch']) #overlay > * {
+body:not([data-tab='patch']) #overlay > :not(.ring) {
   stroke: none;
   fill-opacity: 1;
+  pointer-events: none;
 }
 
+/* Areas belong to one tab, and spots to the other. */
 .playing #overlay > :is(.handle, .ring),
-body:not([data-tab='patch']) #overlay > :is(.handle, .unused, .ring) {
+body:not([data-tab='patch']) #overlay > :is(.handle, .unused),
+body:not([data-tab='key']) #overlay > .ring {
   display: none;
 }
 
@@ -466,8 +469,7 @@ form {
   align-items: center;
 }
 
-#patch-tools,
-#spot-tools {
+.patch-tools {
   display: grid;
   gap: 10px;
 }
@@ -477,7 +479,7 @@ form {
   color: var(--accent);
 }
 
-#patch-list {
+.patches {
   display: grid;
   gap: 4px;
   max-height: 148px;
@@ -487,12 +489,12 @@ form {
   list-style: none;
 }
 
-#patch-list li {
+.patches li {
   display: flex;
   gap: 4px;
 }
 
-#patch-list button:first-child {
+.patches button:first-child {
   display: flex;
   flex: 1;
   gap: 8px;

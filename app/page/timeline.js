@@ -61,7 +61,15 @@ export class Timeline {
   }
 
   setPatches(bars) {
-    find('patch-lane-name').hidden = bars.length === 0;
+    // Each lane is named after its tab, but only the first one of several.
+    find('lane-names').replaceChildren(
+      ...bars.map(({ group }, index) => {
+        const name = document.createElement('span');
+        name.className = 'lane';
+        name.textContent = group === bars[index - 1]?.group ? '' : group;
+        return name;
+      }),
+    );
     find('patch-lanes').replaceChildren(
       ...bars.map((bar) => {
         const lane = document.createElement('div');

@@ -34,7 +34,7 @@ const timeline = new Timeline({
   onSeek: (index) => preview.showIndex(index),
   onMove: (clip, before) => placeBefore(clip, before),
   onPatch: (bar) => {
-    openTab('patch');
+    openTab(bar.tab);
     bar.select();
   },
   canMove: () => !isExporting,
@@ -261,7 +261,7 @@ function update(clip, end) {
   records.changed();
   showGreen();
   timeline.set(frames, rate);
-  patches.set(frames);
+  patches.set(frames, isKeyed());
   preview.set(frames, rate, isKeyed());
   const shown = parts.find((part) => part.clip === clip)?.pictures?.at(end);
   if (shown) preview.hold(clip, shown);
@@ -371,7 +371,7 @@ async function openRecord(record, folders) {
     const isSame =
       files.length === clip.pictures.length &&
       clip.pictures.every(({ file }, at) => file.name === files[at]);
-    if (!isSame) problems.push(`「${clip.name}」裡的圖片和上次不同，請檢查張數和修補。`);
+    if (!isSame) problems.push(`「${clip.name}」裡的圖片和上次不同，請檢查張數、修補和去背。`);
   });
   patches.fromRecord(record?.patches ?? [], opened, numberIn);
   look.values = record?.look ?? {};
@@ -397,10 +397,10 @@ function openTab(name) {
     find(`panel-${other}`).hidden = !isOpen;
   }
   find('making').hidden = name !== 'output';
-  if (name !== 'patch') patches.leave();
+  patches.openTab(name);
   if (name !== 'combine') preview.leaveUnused();
-  // Patches can only be moved in their own tab.
-  find('overlay').tabIndex = name === 'patch' ? 0 : -1;
+  // Patches can only be changed in their own tab.
+  find('overlay').tabIndex = ['patch', 'key'].includes(name) ? 0 : -1;
   preview.setView(TABS[name]);
 }
 

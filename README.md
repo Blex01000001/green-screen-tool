@@ -54,9 +54,11 @@ tab are always needed.
    pictures, and **從這張開始** and **到這張結束** take the one in view as the first or the
    last (or press I and O).
 2. **修補**: cover unwanted things at a fixed place with a rectangle or an ellipse, in all
-   pictures or in some. **點選清除** clears a small spot that moves, such as a white speck
-   between an arm and the body: click it once, and it is found in the pictures around it.
-3. **去背**: remove the green screen.
+   pictures or in some.
+3. **去背**: remove the green screen. **點選清除** clears a small spot that it left, such as a
+   white speck between an arm and the body: click it once, and it is found in the pictures
+   around it, also when it moves. While the green screen is kept, the spot gets the color of
+   the background instead.
 4. **輸出**: set the pictures per second, 24 unless you change it, and a file name. Press
    **輸出影片**. The browser saves the video in its download folder.
 
