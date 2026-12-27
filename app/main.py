@@ -338,11 +338,14 @@ def open_source(path):
     return source, background
 
 
-def measure(path, name, pool, ahead, report):
+def measure(path, name, pool, ahead, report, patches=()):
     """A new character whose size and place come from this video."""
     source, background = open_source(path)
     w, h = source.width, source.height
-    jobs = ((f, background) for f in source.frames())
+    jobs = (
+        (keyer.covered(f, patches, number, background), background)
+        for number, f in enumerate(source.frames(), 1)
+    )
     boxes = []
     for count, box in enumerate(in_order(pool, _bounds, jobs, ahead), 1):
         if box:
@@ -367,10 +370,29 @@ def read_look(values):
         raise Problem("讀不到去背的設定，請再試一次。") from error
 
 
+def read_patch(value):
+    if value["shape"] not in ("rectangle", "ellipse"):
+        raise ValueError("unknown shape")
+    box = tuple(float(value[name]) for name in ("x", "y", "width", "height"))
+    if not np.isfinite(box).all():
+        raise ValueError("not a box")
+    color, spans = value.get("color"), value.get("frames")
+    if color is not None:
+        red, green, blue = (min(max(int(part), 0), 255) for part in color)
+        color = (red, green, blue)
+    if spans is not None:
+        spans = tuple((int(first), int(last)) for first, last in spans)
+    return keyer.Patch(value["shape"] == "ellipse", box, color, spans)
+
+
+def read_patches(request):
+    return tuple(read_patch(value) for value in request.get("patches", []))
+
+
 def read_looks(request):
-    """The settings for all frames, and the frames, counted from 1, that have their own."""
+    """The settings for all frames, the frames, counted from 1, that have their own, and the patches."""
     own = {int(entry["frame"]): read_look(entry["settings"]) for entry in request.get("frames", [])}
-    return read_look(request["convert"]), own
+    return read_look(request["convert"]), own, read_patches(request)
 
 
 def adjust(path, character, report):
@@ -380,7 +402,13 @@ def adjust(path, character, report):
     """
     source, background = open_source(path)
     crop, size = crop_for(character, source.width, source.height)
-    report.send("adjust", total=source.total or sum(1 for _ in source.frames()))
+    x, y, w, h = crop
+    report.send(
+        "adjust",
+        total=source.total or sum(1 for _ in source.frames()),
+        crop=[x / source.width, y / source.height, w / source.width, h / source.height],
+        background=[int(v) for v in background.round()],
+    )
     number, frame = None, None
     for line in sys.stdin.buffer:
         try:
@@ -388,21 +416,28 @@ def adjust(path, character, report):
             if "convert" in request:
                 return read_looks(request)
             wanted, output = max(1, int(request["preview"])), Path(request["output"])
-            look = read_look(request["settings"])
+            look, patches = read_look(request.get("settings", {})), read_patches(request)
+            is_original = request.get("original") is True
         except (KeyError, TypeError, ValueError) as error:
             raise Problem("讀不到去背的設定，請再試一次。") from error
         if wanted != number:
             number, frame = wanted, source.frame(wanted)
-        picture, _, _ = keyer.cut_out(frame, background, crop, size, look)
+        patched = keyer.covered(frame, patches, wanted, background)
+        if is_original:
+            picture = Image.fromarray(patched[y : y + h, x : x + w]).resize(size, Image.LANCZOS)
+        else:
+            picture = Image.fromarray(keyer.cut_out(patched, background, crop, size, look)[0])
         try:
-            Image.fromarray(picture).save(output, "PNG", compress_level=1)
+            picture.save(output, "PNG", compress_level=1)
         except OSError as error:
             raise Problem(SAVE_FAILED) from error
         report.send("preview", frame=wanted)
     return None
 
 
-def convert(path, result, character, pool, ahead, report, look=keyer.DEFAULT_LOOK, own={}):
+def convert(
+    path, result, character, pool, ahead, report, look=keyer.DEFAULT_LOOK, own={}, patches=()
+):
     source, background = open_source(path)
     rate = source.rate
     crop, size = crop_for(character, source.width, source.height)
@@ -412,7 +447,10 @@ def convert(path, result, character, pool, ahead, report, look=keyer.DEFAULT_LOO
     cut_at, faint, count, start = {}, [], 0, time.monotonic()
     try:
         jobs = (
-            (f, background, crop, size, own.get(number, look))
+            (
+                keyer.covered(f, patches, number, background),
+                background, crop, size, own.get(number, look),
+            )
             for number, f in enumerate(source.frames(), 1)
         )
         for picture, touches, share in in_order(pool, _cut, jobs, ahead):
@@ -503,11 +541,15 @@ def run_for_program(arguments):
             if options.new_character is not None:
                 source = options.measure or options.video
                 character = measure(source, name, pool, count * 2, report)
-            looks = ()
+            looks, patches = (), ()
             if options.adjust:
                 looks = adjust(options.video, character, report)
                 if looks is None:
                     return 1
+                *_, patches = looks
+            if patches and options.new_character is not None and source == options.video:
+                # What is covered now was measured as a part of the character.
+                character = measure(source, name, pool, count * 2, report, patches)
             convert(options.video, options.output, character, pool, count * 2, report, *looks)
         if character is not known:
             save_characters([c for c in characters if c is not known] + [character])

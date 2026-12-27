@@ -24,7 +24,7 @@ The program writes one JSON object per line to stdout, in ASCII:
 | event | fields |
 | --- | --- |
 | `progress` | `stage` (`measure` or `convert`), `frame`, `total` (a guess, or null) |
-| `adjust` | `total`, the number of frames: the tool now waits for requests |
+| `adjust` | `total`, the number of frames, and `crop` and `background` (see [Covering areas](#covering-areas)): the tool now waits for requests |
 | `preview` | `frame`: the picture that was asked for is written |
 | `done` | `output`, `frames` |
 | `warning` | `text`, for the person |
@@ -63,3 +63,30 @@ Single frames can have settings of their own, which `"frames": true` in
 
 Pixels are those of the finished video, except for `despill`, which counts those of
 the original. A missing setting has its usual value.
+
+## Covering areas
+
+Areas at a fixed place can be covered with a colour before the background is removed,
+which `"patches": true` in `interface.json` announces. Both requests take them, and later
+ones cover earlier ones:
+
+    {"preview": 12, "settings": {}, "patches": [...], "output": "C:\\work\\preview.png"}
+    {"convert": {}, "patches": [
+      {"shape": "rectangle", "x": 0.1, "y": 0.4, "width": 0.2, "height": 0.1},
+      {"shape": "ellipse", "x": 0.5, "y": 0.5, "width": 0.05, "height": 0.05,
+       "color": [240, 180, 190], "frames": [[1, 12], [30, 40]]}]}
+
+- The box is given in shares of the whole frame, from its top left corner.
+- Without `color`, or with null, the area gets the colour of the background, so it
+  becomes clear.
+- `frames` lists the first and last frames of the parts that it is used for. Without it,
+  or with null, it is used for all frames.
+
+To let a person choose an area, `"original": true` in a `preview` request writes the
+frame with its background, at the same size and place as the finished one. `adjust` tells
+in `crop` which part of the whole frame that is, as shares `[x, y, width, height]`, and in
+`background` the colour `[red, green, blue]`.
+
+With `--new-character`, unless `--measure` names another file, a character is measured
+again without what was covered. The finished video can then be cropped more closely than
+the previews.
