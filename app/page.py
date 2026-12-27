@@ -47,6 +47,9 @@ MAX_RATE = 60
 RECORDS = Path(__file__).resolve().parent.parent / "records"
 # The browser remembers the folders of a page only as long as its address stays the same.
 PORT = 47615
+# The key of the record inside the comment of a video, where other programs may write as well.
+RECORD_KEY = "png-video-editor"
+NO_RECORD = "這支影片裡沒有編輯紀錄。只有用 PNG Video Editor 輸出，而且有存進紀錄的影片才能打開。"
 # Finished videos wait here for the browser to save them.
 FINISHED = Path(tempfile.gettempdir()) / "green-screen-tool"
 KEPT_SECONDS = 24 * 60 * 60
@@ -138,6 +141,30 @@ def mp4_writer(path, size, rate):
     )
 
 
+def write_record(path, kind, record):
+    """Puts the record into the comment of a finished video. The pictures stay as they are."""
+    # Escapes keep it readable for every program, whatever text encoding that expects.
+    text = json.dumps({RECORD_KEY: 1, "record": record})
+    for special in "\\=;#":
+        text = text.replace(special, f"\\{special}")
+    tags, partial = path.with_suffix(".tags"), path.with_suffix(".tagged")
+    try:
+        # A file, because a command must not be this long on Windows.
+        tags.write_text(f";FFMETADATA1\ncomment={text}\n", "ascii")
+        done = subprocess.run(
+            [*QUIET, "-y", "-i", str(path), "-f", "ffmetadata", "-i", str(tags), "-map", "0",
+             "-map_metadata", "1", "-map_metadata:s:v", "0:s:v", "-c", "copy",
+             *(["-movflags", "+faststart"] if kind == "mp4" else []), "-f", kind, str(partial)],
+            stdin=subprocess.DEVNULL,
+        )
+        if done.returncode:
+            raise Problem(SAVE_FAILED)
+        partial.replace(path)
+    finally:
+        tags.unlink(missing_ok=True)
+        partial.unlink(missing_ok=True)
+
+
 class Export:
     """Makes one video at a time."""
 
@@ -227,6 +254,8 @@ class Export:
                 out.stdin.close()
                 if out.wait():
                     raise Problem(SAVE_FAILED)
+                if request.get("record"):
+                    write_record(partial, kind, request["record"])
                 partial.replace(result)
             except OSError as error:
                 raise Problem(SAVE_FAILED) from error
@@ -327,6 +356,69 @@ def delete_record(request):
     except OSError as error:
         raise Problem("刪不掉這份紀錄，請再試一次。") from error
     return {}
+
+
+def checked_record(record):
+    """The record of a video, which anyone may have written, or an error when it cannot be used."""
+
+    def numbers(values):
+        if not all(type(value) in (int, float) and np.isfinite(value) for value in values):
+            raise ValueError("not a number")
+
+    clips = record["clips"]
+    if not clips or not all(isinstance(record[key], str) for key in ("name", "fileName")):
+        raise ValueError("no folders or names")
+    numbers([record["rate"]])
+    for clip in clips:
+        numbers([clip["first"], clip["last"], clip["every"]])
+        if not all(isinstance(text, str) for text in (clip["id"], clip["name"], *clip["files"])):
+            raise ValueError("not a name")
+    read_look(record["look"])
+    for patch in record["patches"]:
+        if patch["color"] is not None:
+            numbers(patch["color"])
+            read_color(patch["color"])
+        if patch["shape"] == "spot":
+            numbers([patch["tolerance"], *patch["target"]])
+            read_color(patch["target"])
+            for clip, number, x, y in patch["points"]:
+                numbers([number, x, y])
+                clips[clip]
+        elif patch["shape"] in ("rectangle", "ellipse"):
+            numbers([patch[key] for key in ("x", "y", "width", "height")])
+            for span in patch["spans"] or []:
+                numbers([span["first"], span["last"]])
+                clips[span["clip"]]
+        else:
+            raise ValueError("unknown shape")
+    return record
+
+
+def record_in(body):
+    """The record inside a video, which follows the line of JSON."""
+    body.request()
+    FINISHED.mkdir(exist_ok=True)
+    path = FINISHED / f"{secrets.token_hex(16)}.read"
+    try:
+        with path.open("wb") as file:
+            while body.left > 0:
+                file.write(body.read(min(body.left, 1 << 20)))
+        done = subprocess.run(
+            [*QUIET, "-i", str(path), "-f", "ffmetadata", "-"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+    except OSError as error:
+        raise Problem("讀不到這支影片。請確認磁碟還有空間，再試一次。") from error
+    finally:
+        path.unlink(missing_ok=True)
+    text = done.stdout.decode("utf-8", "replace")
+    found = re.search(r"^comment=((?:[^\\\n]|\\.)*)", text, re.MULTILINE | re.IGNORECASE | re.DOTALL)
+    try:
+        comment = json.loads(re.sub(r"\\(.)", r"\1", found[1], flags=re.DOTALL))
+        comment[RECORD_KEY]
+        return {"record": checked_record(comment["record"])}
+    except (Problem, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+        raise Problem(NO_RECORD) from error
 
 
 def list_records(_):
@@ -448,6 +540,8 @@ class Handler(BaseHTTPRequestHandler):
                 value = follow(body)
             elif self.path == "/export":
                 value = self.server.export.run(body)
+            elif self.path == "/records/read":
+                value = record_in(body)
             elif self.path in RECORD_WORK:
                 value = RECORD_WORK[self.path](body.request())
             elif self.path == "/cancel":

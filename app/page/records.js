@@ -9,10 +9,10 @@ const TIME = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 
 const find = (id) => document.getElementById(id);
 const newId = () => crypto.randomUUID().replaceAll('-', '');
 
-async function ask(path, value = {}) {
+async function ask(path, value = {}, file = '') {
   let response;
   try {
-    response = await send(path, `${JSON.stringify(value)}\n`);
+    response = await send(path, new Blob([`${JSON.stringify(value)}\n`, file]));
   } catch (error) {
     console.error(error);
     throw new Error(SERVER_GONE);
@@ -36,7 +36,7 @@ export class Records {
   #saving = Promise.resolve();
   #kept = new Set();
   #isOpening = false;
-  /** The record that waits for its folders: `record`, `folders`, `sources`. */
+  /** The record that waits for its folders: `record`, `folders`, `sources`, `isCopy`. */
   #waiting = null;
 
   /**
@@ -49,6 +49,13 @@ export class Records {
     this.#open = open;
     find('show-records').addEventListener('click', () => void this.#showList());
     find('close-records').addEventListener('click', () => find('records').close());
+    find('open-video').addEventListener('click', () => find('video').click());
+    find('video').addEventListener('change', ({ target }) => {
+      const [file] = target.files;
+      // so that the same video can be chosen again
+      target.value = '';
+      if (file) void this.openVideo(file);
+    });
     find('new-video').addEventListener('click', () => void this.#startNew());
     find('allow-folders').addEventListener('click', () => void this.#allow());
     find('skip-folders').addEventListener('click', () => void this.#finish());
@@ -189,16 +196,29 @@ export class Records {
   // ---------- opening one ----------
 
   async #load(id) {
+    await this.#openFrom(() => ask('/records/open', { id }), false);
+  }
+
+  /** Opens the record inside a video that this page made. */
+  async openVideo(file) {
+    find('reopen').close();
+    if (!find('records').open) await this.#showList();
+    find('records-problem').textContent = '正在讀取影片…';
+    // The list may have a newer record of the same video, which has to stay.
+    await this.#openFrom(() => ask('/records/read', {}, file), true);
+  }
+
+  async #openFrom(ask, isCopy) {
     let record;
     try {
       if (!(await this.#save())) throw new Error(find('saved').textContent);
-      ({ record } = await ask('/records/open', { id }));
+      ({ record } = await ask());
     } catch (error) {
       find('records-problem').textContent = error.message;
       return;
     }
     const sources = await Promise.all(record.clips.map((clip) => findSource(clip.id)));
-    this.#waiting = { record, sources, folders: record.clips.map(() => null) };
+    this.#waiting = { record, sources, folders: record.clips.map(() => null), isCopy };
     find('records').close();
     find('reopen-problem').textContent = '';
     await this.#readFolders();
@@ -286,14 +306,14 @@ export class Records {
   }
 
   async #finish() {
-    const { record, folders } = this.#waiting;
+    const { record, folders, isCopy } = this.#waiting;
     this.#waiting = null;
     find('reopen').close();
-    if (folders.every((folder) => folder !== null)) {
+    if (!isCopy && folders.every((folder) => folder !== null)) {
       await this.#show(record.id, record, folders);
       return;
     }
-    // The record keeps the folders that were left out, so this becomes another one.
+    // The record that is there keeps the folders that were left out, so this becomes another one.
     const clips = record.clips.map((clip) => ({ ...clip, id: newId() }));
     await this.#show(newId(), { ...record, clips }, folders);
   }

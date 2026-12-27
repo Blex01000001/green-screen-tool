@@ -118,6 +118,16 @@
             <h2>輸出</h2>
             <label class="line">每秒 <input id="rate" type="number" min="1" max="60" value="24" required /> 張</label>
             <label class="line">檔名 <input id="name" type="text" maxlength="100" placeholder="組合影片" /><span id="extension"></span></label>
+            <label class="choice">
+              <input id="with-record" type="checkbox" checked />
+              <span>
+                把編輯紀錄存進影片
+                <small>
+                  之後把影片拖進這個網頁，就能繼續編輯。紀錄裡有設定，還有資料夾和圖片的名稱，沒有圖片。
+                  影片要給別人，又不想讓人看到這些名稱時，請關掉。
+                </small>
+              </span>
+            </label>
           </section>
         </fieldset>
         <div id="making">
@@ -195,11 +205,18 @@
         <h2 id="records-title">編輯紀錄</h2>
         <button id="close-records" type="button" aria-label="關閉">✕</button>
       </div>
-      <p>每支影片的設定都會自動儲存。圖片沒有複製，所以請保留原本的資料夾。</p>
+      <p>
+        每支影片的設定都會自動儲存。圖片沒有複製，所以請保留原本的資料夾。
+        也可以把輸出過的影片拖進網頁，打開裡面的紀錄。
+      </p>
       <p id="records-problem" class="problem" role="alert"></p>
       <p id="no-records" hidden>還沒有紀錄。加入資料夾後就會自動儲存。</p>
       <ol id="record-list"></ol>
-      <div class="buttons"><button id="new-video" type="button">開始新影片</button></div>
+      <input id="video" type="file" accept=".mp4,.webm" hidden />
+      <div class="buttons">
+        <button id="open-video" type="button">從影片打開…</button>
+        <button id="new-video" type="button">開始新影片</button>
+      </div>
     </dialog>
 
     <dialog id="reopen" aria-labelledby="reopen-name">
@@ -215,6 +232,6 @@
       </div>
     </dialog>
 
-    <div id="drop" hidden>放開就會加入</div>
+    <div id="drop" hidden></div>
   </body>
 </html>

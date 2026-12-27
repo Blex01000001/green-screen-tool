@@ -72,6 +72,10 @@ opens an earlier video again. The pictures are not copied, so keep their folders
 and Edge ask whether the page may read them again. When they cannot be found, or in
 another browser, drop the folders on the page once more.
 
+The finished video holds its record as well: drop it on the page to go on editing. The
+record has the settings and the names of the folders and pictures, but no pictures.
+Switch **把編輯紀錄存進影片** off when others should not see the names.
+
 **去除綠幕** is off at first, and the pictures are joined as they are into an MP4. Switch
 it on to get a transparent WebM instead. The page says when it finds a green screen,
 but never turns the switch itself. While it is on, every folder needs a green
