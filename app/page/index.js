@@ -3,9 +3,11 @@ import { Patches } from './patches.js';
 import { Preview } from './preview.js';
 import { LookSettings } from './look.js';
 import { SERVER_GONE, body, send } from './server.js';
+import { Timeline } from './timeline.js';
 
 const find = (id) => document.getElementById(id);
-const form = find('form');
+/** The tabs, and whether each shows pictures before or after the green screen is removed. */
+const TABS = { combine: 'original', patch: 'original', key: 'result', output: 'result' };
 const clips = [];
 const look = new LookSettings(() => preview.refresh());
 const patches = new Patches({
@@ -16,13 +18,31 @@ const patches = new Patches({
   showOriginal: () => preview.showOriginal(),
   showPicture: (index) => preview.showIndex(index),
   backgroundOf: (clip) => greens.get(clip && chosen(clip)?.[0])?.color,
+  onRender: () => timeline.setPatches(patches.bars),
 });
-const preview = new Preview(look, patches, (clip) => {
+const timeline = new Timeline({
+  onSeek: (index) => preview.showIndex(index),
+  onMove: (clip, before) => placeBefore(clip, before),
+  onPatch: (bar) => {
+    openTab('patch');
+    bar.select();
+  },
+  canMove: () => !isExporting,
+});
+let currentClip;
+const preview = new Preview(look, patches, (index, frame) => {
+  const clip = frame?.clip;
+  timeline.setIndex(index);
+  if (clip) showInFolder(clip, clip.pictures.indexOf(frame.picture) + 1);
+  if (clip === currentClip) return;
+  currentClip = clip;
   for (const other of clips) other.row.classList.toggle('current', other === clip);
+  clip?.row.scrollIntoView({ block: 'nearest' });
 });
 let isExporting = false;
 /** Whether the numbers and sizes allow a video. */
 let isReady = false;
+let hasRate = true;
 /** From the first chosen picture of a folder to what is known of its background: `green`, `color`. */
 const greens = new WeakMap();
 
@@ -61,6 +81,24 @@ function labelled(before, input, after) {
   return label;
 }
 
+/** Moves the slider of a folder, which counts all its pictures, also those that are not used. */
+function showInFolder(clip, number) {
+  clip.slider.value = number;
+  clip.startHere.title = `把第 ${number} 張設成開頭（快速鍵 I）`;
+  clip.endHere.title = `把第 ${number} 張設成結尾（快速鍵 O）`;
+}
+
+/** Makes the picture at the slider the first or the last one. */
+function cutHere(clip, end) {
+  const number = clip.slider.valueAsNumber;
+  const { first, last } = clip;
+  (end === 0 ? first : last).value = number;
+  // The other end gives way when it would be on the wrong side.
+  if (end === 0 && !(last.valueAsNumber >= number)) last.value = clip.pictures.length;
+  if (end === -1 && !(first.valueAsNumber <= number)) first.value = 1;
+  update(clip, end);
+}
+
 function addClip({ name, pictures }) {
   const count = pictures.length;
   const clip = {
@@ -69,6 +107,7 @@ function addClip({ name, pictures }) {
     first: numberInput(1, count, `${name}：從第幾張`),
     last: numberInput(count, count, `${name}：到第幾張`),
     every: numberInput(1, count, `${name}：每幾張取一張`),
+    slider: document.createElement('input'),
     row: document.createElement('li'),
     note: document.createElement('p'),
   };
@@ -86,8 +125,23 @@ function addClip({ name, pictures }) {
     labelled('到第', clip.last, '張'),
     labelled('每', clip.every, '張取 1 張'),
   );
+  Object.assign(clip.slider, { type: 'range', min: 1, max: count, value: 1 });
+  clip.slider.setAttribute('aria-label', `${name}：看第幾張`);
+  clip.slider.addEventListener('input', () =>
+    preview.hold(clip, pictures[clip.slider.valueAsNumber - 1]),
+  );
+  clip.used = document.createElement('div');
+  clip.used.className = 'used';
+  const look = document.createElement('div');
+  look.className = 'look';
+  look.append(clip.used, clip.slider);
+  clip.startHere = button('從這張開始', '', () => cutHere(clip, 0));
+  clip.endHere = button('到這張結束', '', () => cutHere(clip, -1));
+  const cuts = document.createElement('div');
+  cuts.className = 'cuts';
+  cuts.append(clip.startHere, clip.endHere);
   clip.row.className = 'clip';
-  clip.row.append(header, range, clip.note);
+  clip.row.append(header, look, cuts, range, clip.note);
   // Shows the picture that is being chosen.
   clip.first.addEventListener('input', () => update(clip, 0));
   clip.last.addEventListener('input', () => update(clip, -1));
@@ -98,8 +152,13 @@ function addClip({ name, pictures }) {
 
 function move(clip, by) {
   const from = clips.indexOf(clip);
-  clips.splice(from, 1);
-  clips.splice(from + by, 0, clip);
+  placeBefore(clip, clips.filter((other) => other !== clip)[from + by]);
+}
+
+/** Moves `clip` in front of another one, or to the end when there is none. */
+function placeBefore(clip, other) {
+  clips.splice(clips.indexOf(clip), 1);
+  clips.splice(other ? clips.indexOf(other) : clips.length, 0, clip);
   find('clips').append(...clips.map(({ row }) => row));
   update();
 }
@@ -113,6 +172,7 @@ function remove(clip) {
 async function addFolders(reading) {
   const problems = [];
   find('add-problem').textContent = '';
+  openTab('combine');
   try {
     const folders = await reading;
     if (folders.length === 0) problems.push('這裡面沒有 PNG 圖片。');
@@ -153,6 +213,9 @@ function update(clip, end) {
     }
     const isWrong = !pictures || other !== undefined;
     each.note.classList.toggle('problem', isWrong);
+    const share = (number) => `${(100 * number) / total}%`;
+    each.used.style.left = pictures ? share(each.first.valueAsNumber - 1) : '0';
+    each.used.style.right = pictures ? share(total - each.last.valueAsNumber) : '100%';
     if (isWrong) isReady = false;
     each.up.disabled = each === clips[0];
     each.down.disabled = each === clips.at(-1);
@@ -162,16 +225,9 @@ function update(clip, end) {
   const frames = parts.flatMap(({ clip: each, pictures }) =>
     (pictures ?? []).map((picture) => ({ clip: each, picture, first: pictures[0] })),
   );
-  const summary = find('summary');
-  summary.classList.toggle('problem', rate === null);
-  if (rate === null) {
-    summary.textContent = '每秒的張數要在 1 到 60 之間。';
-  } else if (clips.length === 0) {
-    summary.textContent = '還沒有加入資料夾。';
-  } else {
-    summary.textContent = `共 ${frames.length} 張，長 ${(frames.length / rate).toFixed(1)} 秒。`;
-  }
-  if (rate === null) isReady = false;
+  hasRate = rate !== null;
+  const seconds = hasRate ? `，長 ${(frames.length / rate).toFixed(1)} 秒` : '';
+  find('summary').textContent = clips.length > 0 ? `共 ${frames.length} 張${seconds}` : '';
   find('save').hidden = true;
   find('look').hidden = !isKeyed();
   find('backdrops').hidden = !isKeyed();
@@ -180,7 +236,9 @@ function update(clip, end) {
   find('format').textContent = isKeyed()
     ? '輸出透明背景的 WebM，適合疊在其他畫面上'
     : '關閉時畫面原樣接起來，輸出 MP4';
+  find('extension').textContent = `.${kind()}`;
   showGreen();
+  timeline.set(frames, rate);
   patches.set(frames);
   preview.set(frames, rate, isKeyed());
   const shown = parts.find((part) => part.clip === clip)?.pictures?.at(end);
@@ -206,8 +264,60 @@ function showGreen() {
   else if (!isKeyed() && green.length > 0) text = '偵測到綠幕。需要透明背景的話，可以開啟去除綠幕。';
   find('green').textContent = text;
   find('green').classList.toggle('problem', isBlocked);
-  find('export').disabled = !isReady || isBlocked || isExporting;
+  showReadiness(isBlocked);
 }
+
+/** Marks the tabs that need a change, and says in the last one what is missing. */
+function showReadiness(isBlocked) {
+  const hasWrongClip = clips.length > 0 && !isReady;
+  const problems = { combine: hasWrongClip, key: isBlocked, output: !hasRate };
+  for (const [name, isWrong] of Object.entries(problems)) {
+    find(`tab-${name}`).classList.toggle('wrong', isWrong);
+  }
+  find('export').disabled = !isReady || !hasRate || isBlocked || isExporting;
+  if (isExporting) return;
+  let text = isKeyed() ? '會去除綠幕，輸出透明背景的 WebM。' : '會保留背景，輸出 MP4。';
+  if (clips.length === 0) text = '還沒有加入資料夾。';
+  else if (hasWrongClip) text = '有資料夾的張數或圖片大小不對，請到「組合影片」修改。';
+  else if (isBlocked) text = '有資料夾不是綠幕，請到「去背」處理。';
+  else if (!hasRate) text = '每秒的張數要在 1 到 60 之間。';
+  setStatus(text, hasWrongClip || isBlocked || !hasRate);
+}
+
+function setStatus(text, isProblem = false) {
+  find('status').textContent = text;
+  find('status').classList.toggle('problem', isProblem);
+}
+
+// ---------- tabs ----------
+
+function openTab(name) {
+  document.body.dataset.tab = name;
+  for (const other of Object.keys(TABS)) {
+    const isOpen = other === name;
+    find(`tab-${other}`).setAttribute('aria-selected', String(isOpen));
+    find(`tab-${other}`).tabIndex = isOpen ? 0 : -1;
+    find(`panel-${other}`).hidden = !isOpen;
+  }
+  find('making').hidden = name !== 'output';
+  if (name !== 'patch') patches.leave();
+  if (name !== 'combine') preview.leaveUnused();
+  // Patches can only be moved in their own tab.
+  find('overlay').tabIndex = name === 'patch' ? 0 : -1;
+  preview.setView(TABS[name]);
+}
+
+for (const name of Object.keys(TABS)) {
+  find(`tab-${name}`).addEventListener('click', () => openTab(name));
+}
+find('tabs').addEventListener('keydown', ({ key }) => {
+  const by = { ArrowLeft: -1, ArrowRight: 1 }[key];
+  if (by === undefined) return;
+  const names = Object.keys(TABS);
+  const next = names.at((names.indexOf(document.body.dataset.tab) + by) % names.length);
+  openTab(next);
+  find(`tab-${next}`).focus();
+});
 
 async function checkGreen(picture) {
   greens.set(picture, null);
@@ -251,8 +361,7 @@ async function showProgress(total) {
     if (!isExporting) return;
     if (count !== null) {
       find('progress').value = count / total;
-      find('summary').textContent =
-        count < total ? `輸出中… ${count} / ${total} 張` : '快好了，正在存檔…';
+      setStatus(count < total ? `輸出中… ${count} / ${total} 張` : '快好了，正在存檔…');
     }
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
@@ -272,10 +381,8 @@ async function exportVideo() {
     })),
   };
   const save = find('save');
-  const summary = find('summary');
   save.hidden = true;
-  summary.classList.remove('problem');
-  summary.textContent = '準備中…';
+  setStatus('準備中…');
   patches.leave();
   preview.pause();
   setExporting(true);
@@ -304,8 +411,7 @@ async function exportVideo() {
     isProblem = true;
   }
   setExporting(false);
-  summary.textContent = text;
-  summary.classList.toggle('problem', isProblem);
+  setStatus(text, isProblem);
 }
 
 /** The browser does not say whether the program or a file is gone. */
@@ -349,10 +455,25 @@ document.addEventListener('drop', (event) => {
 
 find('rate').addEventListener('input', () => update());
 find('keyed').addEventListener('change', () => update());
-form.addEventListener('submit', (event) => {
+// Enter in a field would load the page again.
+find('form').addEventListener('submit', (event) => event.preventDefault());
+find('export').addEventListener('click', () => void exportVideo());
+document.addEventListener('keydown', (event) => {
+  if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+  // Video editors use these keys as well.
+  const end = { i: 0, o: -1 }[event.key.toLowerCase()];
+  const isTyping = event.target.closest('input[type="text"], select');
+  if (end !== undefined && currentClip && !isTyping && !isExporting) {
+    if (document.body.dataset.tab === 'combine') cutHere(currentClip, end);
+    return;
+  }
+  // Space already does something on a control. Sliders do not need it, and an open tab neither.
+  const isTaken = event.target.closest(
+    'input:not([type="range"]), select, button:not([aria-selected="true"]), a',
+  );
+  if (event.key !== ' ' || isTaken) return;
   event.preventDefault();
-  // Enter in a field submits as well
-  if (!isExporting && !find('export').disabled) void exportVideo();
+  preview.toggle();
 });
 find('cancel').addEventListener('click', () => {
   find('cancel').disabled = true;
@@ -361,4 +482,5 @@ find('cancel').addEventListener('click', () => {
 window.addEventListener('beforeunload', (event) => {
   if (isExporting) event.preventDefault();
 });
+openTab('combine');
 update();

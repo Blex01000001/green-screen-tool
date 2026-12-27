@@ -26,7 +26,9 @@ body {
 }
 
 main {
-  display: flex;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 420px;
+  grid-template-areas: 'top top' 'viewer panel' 'timeline timeline';
   height: 100vh;
 }
 
@@ -37,10 +39,15 @@ p {
 }
 
 h1 {
-  font-size: 18px;
+  font-size: 16px;
 }
 
 h2 {
+  font-size: 15px;
+}
+
+h3 {
+  margin: 0;
   font-size: 14px;
 }
 
@@ -118,12 +125,11 @@ input[type='number']:invalid {
 
 .viewer {
   display: flex;
-  flex: 1;
+  grid-area: viewer;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
-  padding: 16px 20px;
-  border-right: 1px solid var(--line);
+  padding: 10px 16px;
 }
 
 #views {
@@ -241,17 +247,20 @@ input[type='number']:invalid {
   fill: #fff;
 }
 
-/* Only the finished picture counts while it plays. */
-.playing #overlay {
+/* Only the finished picture counts while it plays, and in the other tabs. */
+.playing #overlay,
+body:not([data-tab='patch']) #overlay {
   pointer-events: none;
 }
 
-.playing #overlay > * {
+.playing #overlay > *,
+body:not([data-tab='patch']) #overlay > * {
   stroke: none;
   fill-opacity: 1;
 }
 
-.playing #overlay > .handle {
+.playing #overlay > .handle,
+body:not([data-tab='patch']) #overlay > :is(.handle, .unused) {
   display: none;
 }
 
@@ -275,41 +284,44 @@ input[type='number']:invalid {
   align-items: center;
 }
 
-#position {
-  flex: 1;
-  min-width: 0;
+#position-text {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-#position-text {
-  min-width: 7em;
-  text-align: right;
+#total-text {
+  color: var(--muted);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 #picture-name {
-  min-height: 1.5em;
+  flex: 1;
   overflow: hidden;
+  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 form {
   display: flex;
-  flex: none;
+  grid-area: panel;
   flex-direction: column;
-  width: 420px;
+  min-height: 0;
+  border-left: 1px solid var(--line);
 }
 
 /* Scrolls in a low window, so that the buttons stay in view. */
 .fields {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   flex-direction: column;
-  gap: 24px;
   min-width: 0;
   min-height: 0;
   margin: 0;
-  padding: 16px 24px;
+  padding: 16px;
   border: 0;
   overflow-y: auto;
 }
@@ -318,6 +330,7 @@ form {
   opacity: 0.6;
 }
 
+#look,
 .fields section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -373,6 +386,37 @@ form {
 
 .clip .range {
   flex-wrap: wrap;
+}
+
+/* The slider goes through all pictures of the folder. The line below it shows the used ones. */
+.clip .look {
+  position: relative;
+  padding-bottom: 6px;
+}
+
+.clip .look input {
+  display: block;
+  width: 100%;
+  margin: 0;
+}
+
+.clip .used {
+  position: absolute;
+  bottom: 0;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.clip .cuts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.clip .cuts button {
+  min-height: 28px;
+  padding: 2px 8px;
 }
 
 .clip .range label {
@@ -483,14 +527,13 @@ form {
   margin: 4px 0;
 }
 
-.bottom {
+#making {
   display: grid;
   gap: 10px;
-  padding: 12px 24px 20px;
-  border-top: 1px solid var(--line);
+  padding: 0 16px 16px;
 }
 
-#summary {
+#status {
   font-size: 13px;
 }
 
@@ -522,19 +565,273 @@ a {
   pointer-events: none;
 }
 
+.top {
+  display: grid;
+  grid-area: top;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 16px;
+  align-items: center;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+#summary {
+  text-align: right;
+}
+
+#tabs {
+  display: flex;
+}
+
+#tabs button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+}
+
+#tabs button:hover {
+  color: var(--text);
+}
+
+#tabs [aria-selected='true'] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+
+#tabs button:focus-visible {
+  outline-offset: -4px;
+}
+
+#tabs svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* Something in this tab has to be changed. */
+#tabs .wrong::after {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warning);
+  content: '';
+}
+
+#timeline {
+  --ruler: 24px;
+  --film: 56px;
+  --lane: 24px;
+  display: grid;
+  grid-area: timeline;
+  grid-template-columns: 60px minmax(0, 1fr);
+  max-height: 220px;
+  padding: 0 16px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  overflow-y: auto;
+}
+
+.ruler {
+  height: var(--ruler);
+}
+
+.film {
+  height: var(--film);
+}
+
+.names {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.names span {
+  display: flex;
+  align-items: center;
+}
+
+.names .lane {
+  height: var(--lane);
+  margin-top: 4px;
+}
+
+#tracks {
+  position: relative;
+  user-select: none;
+}
+
+#tracks > .ruler {
+  position: relative;
+}
+
+#seconds span {
+  position: absolute;
+  bottom: 0;
+  height: 14px;
+  padding-left: 4px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 12px;
+}
+
+/* The thumb is as wide as one picture, so that it stands exactly above it. */
+#position {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+#position::-webkit-slider-thumb {
+  width: var(--picture);
+  height: var(--ruler);
+  background: none;
+  appearance: none;
+}
+
+#position::-moz-range-thumb {
+  width: var(--picture);
+  height: var(--ruler);
+  border: 0;
+  background: none;
+}
+
+#film {
+  position: relative;
+  border-radius: 6px;
+  background: var(--background);
+}
+
+.block {
+  position: absolute;
+  inset-block: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--background) left / auto 100% repeat-x;
+  cursor: grab;
+  touch-action: none;
+}
+
+.block.current {
+  border-color: var(--accent);
+}
+
+.block.moving {
+  z-index: 1;
+  opacity: 0.7;
+  cursor: grabbing;
+}
+
+.block span {
+  position: absolute;
+  inset: auto 0 0;
+  overflow: hidden;
+  padding: 0 6px;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#patch-lanes .lane {
+  position: relative;
+  height: var(--lane);
+  margin-top: 4px;
+  border-radius: 4px;
+  background: var(--background);
+}
+
+#patch-lanes button {
+  position: absolute;
+  inset-block: 0;
+  min-height: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  border-left: 6px solid var(--patch);
+  border-radius: 4px;
+  font-size: 11px;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+#playhead {
+  position: absolute;
+  inset-block: 0;
+  z-index: 2;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--warning);
+  pointer-events: none;
+}
+
+#playhead::before {
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px 2px 5px 5px;
+  background: inherit;
+  content: '';
+}
+
+#insertion {
+  position: absolute;
+  top: var(--ruler);
+  z-index: 2;
+  width: 4px;
+  height: var(--film);
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 @media (max-width: 860px) {
   main {
-    flex-direction: column;
+    grid-template: auto 60vh auto auto / minmax(0, 1fr);
+    grid-template-areas: 'top' 'viewer' 'timeline' 'panel';
     height: auto;
   }
 
-  .viewer {
-    flex: none;
-    height: 60vh;
-    border-right: 0;
+  form {
+    border-left: 0;
   }
 
-  form {
-    width: auto;
+  .top {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  h1 {
+    display: none;
+  }
+
+  #tabs button {
+    flex: 1;
+    justify-content: center;
+    padding: 0 4px;
+  }
+
+  #summary {
+    text-align: left;
   }
 }

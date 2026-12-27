@@ -13,12 +13,14 @@ const find = (id) => document.getElementById(id);
 export class Preview {
   #look;
   #patches;
-  #onClip;
+  #onFrame;
   #canvas = find('picture');
   #frames = [];
   #rate = null;
   #isKeyed = false;
   #index = 0;
+  /** A picture that is looked at although the video does not use it, or null. */
+  #unused = null;
   #isPlaying = false;
   /** When the current picture was due. */
   #shownAt = 0;
@@ -27,15 +29,16 @@ export class Preview {
   #timer = 0;
   #request = new AbortController();
 
-  constructor(look, patches, onClip) {
+  constructor(look, patches, onFrame) {
     this.#look = look;
     this.#patches = patches;
-    this.#onClip = onClip;
-    find('play').addEventListener('click', () => (this.#isPlaying ? this.pause() : this.#play()));
+    this.#onFrame = onFrame;
+    find('play').addEventListener('click', () => this.toggle());
     find('position').addEventListener('input', ({ target }) => {
-      this.#isPlaying = false;
-      this.#show(target.valueAsNumber - 1);
+      this.showIndex(target.valueAsNumber - 1);
     });
+    find('earlier').addEventListener('click', () => this.#step(-1));
+    find('later').addEventListener('click', () => this.#step(1));
     find('zoom').addEventListener('change', () => this.#resize());
     find('backdrops').addEventListener('change', () => this.#paintBackdrop());
     find('views').addEventListener('change', () => this.refresh());
@@ -54,17 +57,29 @@ export class Preview {
     const isEmpty = frames.length === 0;
     find('empty').hidden = !isEmpty;
     find('sheet').hidden = isEmpty;
-    find('play').disabled = isEmpty;
-    find('position').disabled = isEmpty;
+    for (const id of ['play', 'earlier', 'later', 'position']) find(id).disabled = isEmpty;
     find('position').max = Math.max(1, frames.length);
     if (isEmpty) this.#isPlaying = false;
     this.#show(same >= 0 ? same : Math.max(0, Math.min(this.#index, frames.length - 1)));
   }
 
-  /** Stops at this picture. */
+  /** Stops at this picture of a folder, also when the video does not use it. */
   hold(clip, picture) {
+    const index = this.#frames.findIndex(
+      (frame) => frame.clip === clip && frame.picture === picture,
+    );
+    if (index >= 0) {
+      this.showIndex(index);
+      return;
+    }
     this.#isPlaying = false;
-    this.#show(this.#frames.findIndex((frame) => frame.clip === clip && frame.picture === picture));
+    this.#unused = { clip, picture };
+    this.#showCurrent();
+  }
+
+  /** Goes back to the video from a picture that it does not use. */
+  leaveUnused() {
+    if (this.#unused !== null) this.refresh();
   }
 
   /** Stops at the picture with this place in the video, counted from 0. */
@@ -77,10 +92,32 @@ export class Preview {
     this.showIndex(this.#index);
   }
 
+  /** Plays or stops. */
+  toggle() {
+    if (this.#frames.length === 0) return;
+    if (this.#isPlaying) this.pause();
+    else this.#play();
+  }
+
+  #step(by) {
+    // From an unused picture, it goes back to the video.
+    const index = this.#unused === null ? this.#index + by : this.#index;
+    if (index >= 0 && index < this.#frames.length) this.showIndex(index);
+    else this.pause();
+  }
+
   /** Shows the picture before the green screen is removed. */
   showOriginal() {
-    document.querySelector('[name="view"][value="original"]').checked = true;
+    this.setView('original');
     this.pause();
+  }
+
+  /** Shows pictures as they are ('original') or without their green screen ('result'). */
+  setView(view) {
+    const input = document.querySelector(`[name="view"][value="${view}"]`);
+    if (input.checked) return;
+    input.checked = true;
+    this.refresh();
   }
 
   /** Shows the same picture with new settings. */
@@ -94,30 +131,52 @@ export class Preview {
     this.refresh();
   }
 
+  get #current() {
+    return this.#unused ?? this.#frames[this.#index];
+  }
+
   #show(index) {
     this.#index = index;
+    this.#unused = null;
+    this.#showCurrent();
+  }
+
+  #showCurrent() {
     clearTimeout(this.#timer);
     this.#request.abort();
+    const isUnused = this.#unused !== null;
+    // No picture of the video is in view while an unused one is.
+    const index = isUnused ? -1 : this.#index;
     find('play').textContent = this.#isPlaying ? '暫停' : '播放';
-    const frame = this.#frames[index];
-    find('position').value = index + 1;
-    find('position-text').textContent = frame ? `第 ${index + 1} / ${this.#frames.length} 張` : '';
+    const frame = this.#current;
+    find('stage').parentElement.classList.toggle('unused', isUnused);
+    if (!isUnused) find('position').value = index + 1;
+    // The number in the folder comes first, because that is what its first and last picture are.
+    const number = frame && frame.clip.pictures.indexOf(frame.picture) + 1;
+    find('position-text').textContent = frame
+      ? `${frame.clip.name}：第 ${number} / ${frame.clip.pictures.length} 張`
+      : '';
+    find('total-text').textContent = !frame
+      ? ''
+      : isUnused
+        ? '影片沒有用到這張'
+        : `全片第 ${index + 1} / ${this.#frames.length} 張`;
     find('stage').classList.toggle('playing', this.#isPlaying);
     this.#patches.showIndex(index);
-    this.#onClip(frame?.clip);
+    this.#onFrame(index, frame);
     if (!frame) {
       this.#describe('');
       return;
     }
     const isResult = document.querySelector('[name="view"]:checked').value === 'result';
-    this.#describe(this.#isKeyed && isResult ? '（播放時顯示原圖，暫停時顯示去背結果）' : '');
+    this.#describe(this.#isKeyed && isResult && !isUnused ? '（播放時顯示原圖，暫停時顯示去背結果）' : '');
     const bitmap = this.#bitmap(frame.picture);
     if (bitmap instanceof ImageBitmap) {
       this.#draw(frame, bitmap);
     } else {
       bitmap.then((loaded) => {
         // a keyed picture may be there already
-        const isCurrent = this.#frames[this.#index] === frame;
+        const isCurrent = this.#current === frame;
         if (isCurrent && loaded && this.#canvas.dataset.keyed !== String(index)) {
           this.#draw(frame, loaded);
         }
@@ -126,16 +185,16 @@ export class Preview {
     this.#canvas.dataset.keyed = '';
     // The program covers the areas in the finished picture.
     find('overlay').style.visibility = '';
-    if (this.#isKeyed && isResult && !this.#isPlaying) {
+    if (this.#isKeyed && isResult && !this.#isPlaying && !isUnused) {
       this.#timer = setTimeout(() => this.#showKeyed(frame, index), CALM);
     }
   }
 
   #describe(text, isProblem = false) {
-    const frame = this.#frames[this.#index];
+    const frame = this.#current;
     const element = find('picture-name');
     element.classList.toggle('problem', isProblem);
-    element.textContent = frame ? `${frame.clip.name} / ${frame.picture.file.name} ${text}` : text;
+    element.textContent = frame ? `${frame.picture.file.name} ${text}` : text;
   }
 
   #draw({ picture: { width, height } }, image) {

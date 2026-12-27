@@ -32,7 +32,9 @@ FILES = {
     "/index.css": ("index.css", "text/css; charset=utf-8"),
     **{
         f"/{name}": (name, "text/javascript; charset=utf-8")
-        for name in ("index.js", "folders.js", "look.js", "patches.js", "preview.js", "server.js")
+        for name in (
+            "index.js", "folders.js", "look.js", "patches.js", "preview.js", "server.js", "timeline.js",
+        )
     },
 }
 KINDS = {".mp4": "video/mp4", ".webm": "video/webm"}

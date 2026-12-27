@@ -24,6 +24,7 @@ export class Patches {
   #showOriginal;
   #showPicture;
   #backgroundOf;
+  #onRender;
   #canvas = find('picture');
   #overlay = find('overlay');
   #patches = [];
@@ -37,13 +38,15 @@ export class Patches {
 
   /**
    * `showOriginal()` shows the picture before the green screen is removed, `showPicture(index)`
-   * another one, and `backgroundOf(clip)` gives a color or undefined.
+   * another one, and `backgroundOf(clip)` gives a color or undefined. `onRender()` is called
+   * when `bars` may be different.
    */
-  constructor({ onChange, showOriginal, showPicture, backgroundOf }) {
+  constructor({ onChange, showOriginal, showPicture, backgroundOf, onRender }) {
     this.#onChange = onChange;
     this.#showOriginal = showOriginal;
     this.#showPicture = showPicture;
     this.#backgroundOf = backgroundOf;
+    this.#onRender = onRender;
     for (const shape of Object.keys(NAMES)) {
       find(`add-${shape}`).addEventListener('click', () =>
         this.#setMode(this.#mode === shape ? null : shape),
@@ -82,8 +85,22 @@ export class Patches {
   }
 
   showIndex(index) {
+    const isSameClip = this.#frames[index]?.clip === this.#frames[this.#index]?.clip;
     this.#index = index;
-    this.render();
+    // The list would lose clicks if it was made again for each picture while playing.
+    if (isSameClip) this.#renderOverlay();
+    else this.render();
+  }
+
+  /** What the timeline shows: for each patch its name, color and places in the video. */
+  get bars() {
+    return this.#patches.map((patch, index) => ({
+      name: `${index + 1}. ${NAMES[patch.shape]}`,
+      color: this.#colorOf(patch),
+      parts: patch.spans === null ? [[1, this.#frames.length]] : this.#numbersOf(patch),
+      isSelected: patch === this.#selected,
+      select: () => this.#select(patch),
+    }));
   }
 
   /** Stops waiting for a click or a drag on the picture. */
@@ -186,6 +203,7 @@ export class Patches {
   render() {
     this.#renderPanel();
     this.#renderOverlay();
+    this.#onRender();
   }
 
   #renderPanel() {
@@ -247,7 +265,7 @@ export class Patches {
     const parts = this.#numbersOf(patch);
     if (parts.length === 0) return '沒有用到';
     const text = parts.map(([first, last]) => (first === last ? first : `${first}–${last}`));
-    return `第 ${text.join('、')} 張`;
+    return `全片第 ${text.join('、')} 張`;
   }
 
   #colorOf({ color }) {

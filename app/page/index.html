@@ -11,6 +11,103 @@
   </head>
   <body>
     <main>
+      <header class="top">
+        <h1>組合影片</h1>
+        <div id="tabs" role="tablist" aria-label="功能">
+          <button id="tab-combine" type="button" role="tab" aria-controls="panel-combine">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h16v6H4z" /></svg>
+            組合影片
+          </button>
+          <button id="tab-patch" type="button" role="tab" aria-controls="panel-patch">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h10v10H4zM15 9.5a5.5 5.5 0 1 1-5.5 5.5" /></svg>
+            修補
+          </button>
+          <button id="tab-key" type="button" role="tab" aria-controls="panel-key">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a4 4 0 0 1 0 8a4 4 0 0 1 0-8M4 21c0-5 3.5-8 8-8s8 3 8 8" /></svg>
+            去背
+          </button>
+          <button id="tab-output" type="button" role="tab" aria-controls="panel-output">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5l5-5M4 20h16" /></svg>
+            輸出
+          </button>
+        </div>
+        <p id="summary" role="status"></p>
+      </header>
+
+      <form id="form" novalidate>
+        <fieldset id="fields" class="fields">
+          <section id="panel-combine" role="tabpanel" aria-labelledby="tab-combine">
+            <div class="heading">
+              <h2>資料夾</h2>
+              <button id="add" type="button">加入資料夾…</button>
+            </div>
+            <input id="folder" type="file" webkitdirectory multiple hidden />
+            <p>
+              從上到下依序播放。選上一層資料夾，裡面有 PNG 的資料夾會全部加入。
+              瀏覽器會問要不要「上傳」，檔案只會留在這台電腦。
+            </p>
+            <ol id="clips"></ol>
+            <p id="add-problem" class="problem" role="alert"></p>
+          </section>
+          <section id="panel-patch" role="tabpanel" aria-labelledby="tab-patch">
+            <h2>修補</h2>
+            <p id="patch-hint" role="status"></p>
+            <div class="row">
+              <button id="add-rectangle" type="button">＋ 方形</button>
+              <button id="add-ellipse" type="button">＋ 橢圓形</button>
+            </div>
+            <ol id="patch-list" hidden></ol>
+            <div id="patch-tools" hidden>
+              <div class="row" role="radiogroup" aria-label="蓋上的顏色">
+                <label><input id="patch-green" type="radio" name="patch-fill" /> <span id="patch-green-text"></span></label>
+                <label><input id="patch-colored" type="radio" name="patch-fill" /> 顏色</label>
+                <input id="patch-color" type="color" value="#ffffff" aria-label="顏色" />
+                <button id="pick-color" type="button">從畫面吸</button>
+              </div>
+              <div class="row" role="radiogroup" aria-label="用在哪些圖片">
+                <label><input id="patch-always" type="radio" name="patch-frames" /> 全部</label>
+                <label><input id="patch-sometimes" type="radio" name="patch-frames" /> 全片第</label>
+                <input id="patch-from" type="number" min="1" aria-label="修補從第幾張" /> 到
+                <input id="patch-to" type="number" min="1" aria-label="修補到第幾張" /> 張
+              </div>
+            </div>
+          </section>
+          <section id="panel-key" role="tabpanel" aria-labelledby="tab-key">
+            <h2>去背</h2>
+            <label class="choice">
+              <input id="keyed" type="checkbox" role="switch" />
+              <span>去除綠幕<small id="format"></small></span>
+            </label>
+            <p id="green" role="status"></p>
+            <div id="look" hidden>
+              <div class="heading">
+                <h3>去背設定</h3>
+                <button id="reset" type="button">恢復預設</button>
+              </div>
+              <div id="ranges"></div>
+              <label class="choice">
+                <input id="watermarks" type="checkbox" />
+                <span>清除左上角和右下角的浮水印</span>
+              </label>
+            </div>
+          </section>
+          <section id="panel-output" role="tabpanel" aria-labelledby="tab-output">
+            <h2>輸出</h2>
+            <label class="line">每秒 <input id="rate" type="number" min="1" max="60" value="24" required /> 張</label>
+            <label class="line">檔名 <input id="name" type="text" maxlength="100" placeholder="組合影片" /><span id="extension"></span></label>
+          </section>
+        </fieldset>
+        <div id="making">
+          <p id="status" role="status"></p>
+          <progress id="progress" value="0" max="1" hidden></progress>
+          <div class="buttons">
+            <a id="save" hidden>再存一次</a>
+            <button id="cancel" type="button" hidden>取消</button>
+            <button id="export" type="button" class="primary" disabled>輸出影片</button>
+          </div>
+        </div>
+      </form>
+
       <section class="viewer" aria-label="預覽">
         <div class="toolbar">
           <div id="views" role="radiogroup" aria-label="看哪一種畫面" hidden>
@@ -40,88 +137,32 @@
           </div>
         </div>
         <div class="player">
-          <button id="play" type="button" disabled>播放</button>
-          <input id="position" type="range" min="1" max="1" value="1" aria-label="目前的張數" disabled />
+          <button id="earlier" type="button" title="上一張" aria-label="上一張" disabled>◀</button>
+          <button id="play" type="button" title="空白鍵" disabled>播放</button>
+          <button id="later" type="button" title="下一張" aria-label="下一張" disabled>▶</button>
           <span id="position-text"></span>
+          <span id="total-text"></span>
+          <p id="picture-name"></p>
         </div>
-        <p id="picture-name"></p>
       </section>
 
-      <form id="form" novalidate>
-        <fieldset id="fields" class="fields">
-          <h1>組合影片</h1>
-          <section>
-            <div class="heading">
-              <h2>資料夾</h2>
-              <button id="add" type="button">加入資料夾…</button>
-            </div>
-            <input id="folder" type="file" webkitdirectory multiple hidden />
-            <p>
-              從上到下依序播放。選上一層資料夾，裡面有 PNG 的資料夾會全部加入。
-              瀏覽器會問要不要「上傳」，檔案只會留在這台電腦。
-            </p>
-            <ol id="clips"></ol>
-            <p id="add-problem" class="problem" role="alert"></p>
-          </section>
-
-          <section>
-            <h2>修補</h2>
-            <p id="patch-hint" role="status"></p>
-            <div class="row">
-              <button id="add-rectangle" type="button">＋ 方形</button>
-              <button id="add-ellipse" type="button">＋ 橢圓形</button>
-            </div>
-            <ol id="patch-list" hidden></ol>
-            <div id="patch-tools" hidden>
-              <div class="row" role="radiogroup" aria-label="蓋上的顏色">
-                <label><input id="patch-green" type="radio" name="patch-fill" /> <span id="patch-green-text"></span></label>
-                <label><input id="patch-colored" type="radio" name="patch-fill" /> 顏色</label>
-                <input id="patch-color" type="color" value="#ffffff" aria-label="顏色" />
-                <button id="pick-color" type="button">從畫面吸</button>
-              </div>
-              <div class="row" role="radiogroup" aria-label="用在哪些圖片">
-                <label><input id="patch-always" type="radio" name="patch-frames" /> 全部</label>
-                <label><input id="patch-sometimes" type="radio" name="patch-frames" /> 第</label>
-                <input id="patch-from" type="number" min="1" aria-label="修補從第幾張" /> 到
-                <input id="patch-to" type="number" min="1" aria-label="修補到第幾張" /> 張
-              </div>
-            </div>
-          </section>
-
-          <section>
-            <h2>輸出</h2>
-            <label class="choice">
-              <input id="keyed" type="checkbox" role="switch" />
-              <span>去除綠幕<small id="format"></small></span>
-            </label>
-            <p id="green" role="status"></p>
-            <label class="line">每秒 <input id="rate" type="number" min="1" max="60" value="24" required /> 張</label>
-            <label class="line">檔名 <input id="name" type="text" maxlength="100" placeholder="組合影片" /></label>
-          </section>
-
-          <section id="look" hidden>
-            <div class="heading">
-              <h2>去背設定</h2>
-              <button id="reset" type="button">恢復預設</button>
-            </div>
-            <div id="ranges"></div>
-            <label class="choice">
-              <input id="watermarks" type="checkbox" />
-              <span>清除左上角和右下角的浮水印</span>
-            </label>
-          </section>
-        </fieldset>
-
-        <div class="bottom">
-          <p id="summary" role="status">還沒有加入資料夾。</p>
-          <progress id="progress" value="0" max="1" hidden></progress>
-          <div class="buttons">
-            <a id="save" hidden>再存一次</a>
-            <button id="cancel" type="button" hidden>取消</button>
-            <button id="export" type="submit" class="primary" disabled>輸出影片</button>
-          </div>
+      <section id="timeline" aria-label="時間軸">
+        <div class="names" aria-hidden="true">
+          <span class="ruler"></span>
+          <span class="film">資料夾</span>
+          <span id="patch-lane-name" class="lane" hidden>修補</span>
         </div>
-      </form>
+        <div id="tracks">
+          <div class="ruler">
+            <div id="seconds" aria-hidden="true"></div>
+            <input id="position" type="range" min="1" max="1" value="1" aria-label="目前的張數" disabled />
+          </div>
+          <div id="film" class="film"></div>
+          <div id="patch-lanes"></div>
+          <div id="playhead" hidden></div>
+          <div id="insertion" hidden></div>
+        </div>
+      </section>
     </main>
     <div id="drop" hidden>放開就會加入</div>
   </body>
