@@ -1,7 +1,8 @@
-import { droppedFolders, foldersOf, readClip } from './folders.js';
+import { canPick, droppedFolders, foldersOf, pickFolders, readClip } from './folders.js';
 import { Patches } from './patches.js';
 import { Preview } from './preview.js';
 import { LookSettings } from './look.js';
+import { Records } from './records.js';
 import { SERVER_GONE, body, send } from './server.js';
 import { Timeline } from './timeline.js';
 import { moveWithWheel } from './wheel.js';
@@ -10,10 +11,14 @@ const find = (id) => document.getElementById(id);
 /** The tabs, and whether each shows pictures before or after the green screen is removed. */
 const TABS = { combine: 'original', patch: 'original', key: 'result', output: 'result' };
 const clips = [];
-const look = new LookSettings(() => preview.refresh());
+const look = new LookSettings(() => {
+  records.changed();
+  preview.refresh();
+});
 const patches = new Patches({
   onChange: () => {
     find('save').hidden = true;
+    records.changed();
     preview.refresh();
   },
   showOriginal: () => preview.showOriginal(),
@@ -104,9 +109,12 @@ function cutHere(clip, end) {
   update(clip, end);
 }
 
-function addClip({ name, pictures }) {
+function addClip({ name, pictures, source }, id = crypto.randomUUID()) {
   const count = pictures.length;
   const clip = {
+    // finds the folder again for a record
+    id,
+    source,
     name,
     pictures,
     first: numberInput(1, count, `${name}：從第幾張`),
@@ -154,6 +162,7 @@ function addClip({ name, pictures }) {
   clip.every.addEventListener('input', () => update());
   clips.push(clip);
   find('clips').append(clip.row);
+  return clip;
 }
 
 function move(clip, by) {
@@ -176,11 +185,17 @@ function remove(clip) {
 }
 
 async function addFolders(reading) {
+  if (records.isWaiting) {
+    const folders = await reading.catch(() => []);
+    if (records.isWaiting) records.offer(folders ?? []);
+    return;
+  }
   const problems = [];
   find('add-problem').textContent = '';
   openTab('combine');
   try {
     const folders = await reading;
+    if (folders === null) return;
     if (folders.length === 0) problems.push('這裡面沒有 PNG 圖片。');
     for (const folder of folders) {
       try {
@@ -243,6 +258,7 @@ function update(clip, end) {
     ? '輸出透明背景的 WebM，適合疊在其他畫面上'
     : '關閉時畫面原樣接起來，輸出 MP4';
   find('extension').textContent = `.${kind()}`;
+  records.changed();
   showGreen();
   timeline.set(frames, rate);
   patches.set(frames);
@@ -294,6 +310,81 @@ function setStatus(text, isProblem = false) {
   find('status').textContent = text;
   find('status').classList.toggle('problem', isProblem);
 }
+
+// ---------- records ----------
+
+/** What a record keeps of the page. Null when there is nothing worth keeping. */
+function readRecord() {
+  if (clips.length === 0) return null;
+  const numberOf = (input, usual) => (input.checkValidity() ? input.valueAsNumber : usual);
+  const rate = numberOf(find('rate'), 24);
+  const count = clips.reduce((sum, clip) => sum + (chosen(clip)?.length ?? 0), 0);
+  const name = find('name').value.trim();
+  return {
+    record: {
+      name: name || clips.map((clip) => clip.name).join('＋'),
+      fileName: name,
+      rate,
+      keyed: isKeyed(),
+      look: look.values,
+      count,
+      seconds: count / rate,
+      clips: clips.map((clip) => ({
+        id: clip.id,
+        name: clip.name,
+        first: numberOf(clip.first, 1),
+        last: numberOf(clip.last, clip.pictures.length),
+        every: numberOf(clip.every, 1),
+        files: clip.pictures.map(({ file }) => file.name),
+      })),
+      patches: patches.toRecord(clips),
+    },
+    sources: clips.map(({ id, source }) => [id, source]),
+  };
+}
+
+/** Shows a record, or an empty page without one. `folders` has null for those left out. */
+async function openRecord(record, folders) {
+  const problems = [];
+  const read = await Promise.all(
+    folders.map((folder) =>
+      folder && readClip(folder).catch((error) => {
+        console.error(error);
+        problems.push(`「${folder.name}」裡有讀不到的 PNG，沒有加入。`);
+        return null;
+      }),
+    ),
+  );
+  for (const { row } of clips.splice(0)) row.remove();
+  const opened = read.map((folder, index) => folder && addClip(folder, record.clips[index].id));
+  /** Pictures are found by their names, because others may have been added or deleted. */
+  const numbers = opened.map(
+    (clip) => clip && new Map(clip.pictures.map(({ file }, index) => [file.name, index + 1])),
+  );
+  const numberIn = (clip, number) => numbers[clip]?.get(record.clips[clip].files[number - 1]);
+  opened.forEach((clip, index) => {
+    if (clip === null) return;
+    const { first, last, every, files } = record.clips[index];
+    clip.first.value = numberIn(index, first) ?? 1;
+    clip.last.value = numberIn(index, last) ?? clip.pictures.length;
+    clip.every.value = Math.min(every, clip.pictures.length);
+    const isSame =
+      files.length === clip.pictures.length &&
+      clip.pictures.every(({ file }, at) => file.name === files[at]);
+    if (!isSame) problems.push(`「${clip.name}」裡的圖片和上次不同，請檢查張數和修補。`);
+  });
+  patches.fromRecord(record?.patches ?? [], opened, numberIn);
+  look.values = record?.look ?? {};
+  find('keyed').checked = record?.keyed ?? false;
+  find('rate').value = record?.rate ?? 24;
+  find('name').value = record?.fileName ?? '';
+  find('add-problem').textContent = problems.join('');
+  openTab('combine');
+  update();
+  if (clips.length > 0) preview.showIndex(0);
+}
+
+const records = new Records({ read: readRecord, open: openRecord });
 
 // ---------- tabs ----------
 
@@ -350,6 +441,7 @@ function fileName() {
 function setExporting(value) {
   isExporting = value;
   find('fields').disabled = value;
+  find('show-records').disabled = value;
   find('sheet').inert = value;
   showGreen();
   find('cancel').hidden = !value;
@@ -434,7 +526,14 @@ async function whyFailed(pictures) {
 
 // ---------- events ----------
 
-find('add').addEventListener('click', () => find('folder').click());
+for (const id of ['add', 'choose-again']) {
+  find(id).addEventListener('click', () => {
+    // Only with the newer way, the browser can find the folder again for a record.
+    if (canPick) void addFolders(pickFolders());
+    else find('folder').click();
+  });
+}
+find('name').addEventListener('input', () => records.changed());
 find('folder').addEventListener('change', ({ target }) => {
   const files = [...target.files];
   // so that the same folder can be chosen again
@@ -470,6 +569,7 @@ find('keyed').addEventListener('change', () => update());
 find('form').addEventListener('submit', (event) => event.preventDefault());
 find('export').addEventListener('click', () => void exportVideo());
 document.addEventListener('keydown', (event) => {
+  if (document.querySelector('dialog[open]')) return;
   if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
   // Video editors use these keys as well.
   const end = { i: 0, o: -1 }[event.key.toLowerCase()];

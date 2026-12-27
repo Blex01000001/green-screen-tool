@@ -6,6 +6,9 @@ const KEPT = 60;
 const AHEAD = 16;
 /** Milliseconds without a change before a picture is cut out. */
 const CALM = 150;
+const MAX_ZOOM = 16;
+/** How much one notch of the wheel makes the picture larger. */
+const ZOOM_STEP = 1.25;
 
 const find = (id) => document.getElementById(id);
 
@@ -27,6 +30,8 @@ export class Preview {
   /** From picture to its bitmap, or the promise of it. The least recently used come first. */
   #bitmaps = new Map();
   #timer = 0;
+  /** Pixels on the screen for one of the picture. Null while it fits the window. */
+  #zoom = null;
   #request = new AbortController();
 
   constructor(look, patches, onFrame) {
@@ -39,7 +44,12 @@ export class Preview {
     });
     find('earlier').addEventListener('click', () => this.#step(-1));
     find('later').addEventListener('click', () => this.#step(1));
-    find('zoom').addEventListener('change', () => this.#resize());
+    find('zoom').addEventListener('change', ({ target }) => {
+      const { left, top, width, height } = find('stage').getBoundingClientRect();
+      this.#zoomTo(Number(target.value) || null, left + width / 2, top + height / 2);
+    });
+    find('stage').addEventListener('wheel', (event) => this.#onWheel(event), { passive: false });
+    this.#letPan(find('stage'));
     find('backdrops').addEventListener('change', () => this.#paintBackdrop());
     find('views').addEventListener('change', () => this.refresh());
     requestAnimationFrame(this.#tick);
@@ -256,9 +266,76 @@ export class Preview {
   }
 
   #resize() {
-    const zoom = find('zoom').value;
-    find('stage').classList.toggle('fitted', zoom === '');
-    this.#canvas.style.width = zoom && `${this.#canvas.width * zoom}px`;
+    const zoom = this.#zoom;
+    find('stage').classList.toggle('fitted', zoom === null);
+    // Single pixels can be told apart.
+    this.#canvas.classList.toggle('enlarged', zoom !== null && zoom >= 2);
+    this.#canvas.style.width = zoom === null ? '' : `${this.#canvas.width * zoom}px`;
+    const isListed = [...find('zoom').options].some(
+      (option) => option.id !== 'other-zoom' && option.value === String(zoom ?? ''),
+    );
+    const other = find('other-zoom');
+    other.value = isListed ? 'other' : String(zoom);
+    other.textContent = isListed ? '' : `${Math.round(zoom * 100)}%`;
+    find('zoom').value = String(zoom ?? '');
+  }
+
+  /** Changes the size, and keeps the part of the picture at this place of the window there. */
+  #zoomTo(zoom, x, y) {
+    const before = this.#canvas.getBoundingClientRect();
+    const across = (x - before.left) / before.width;
+    const down = (y - before.top) / before.height;
+    this.#zoom = zoom;
+    this.#resize();
+    const after = this.#canvas.getBoundingClientRect();
+    find('stage').scrollLeft += after.left + across * after.width - x;
+    find('stage').scrollTop += after.top + down * after.height - y;
+  }
+
+  #onWheel(event) {
+    if (this.#frames.length === 0) return;
+    // Otherwise the browser would make the whole page larger with Ctrl.
+    event.preventDefault();
+    if (event.deltaY === 0) return;
+    const isPixels = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
+    // Touchpads send many small moves.
+    const notches = Math.max(-1, Math.min(1, isPixels ? event.deltaY / 100 : event.deltaY));
+    const { clientWidth, clientHeight } = find('stage');
+    const { width, height } = this.#canvas;
+    const fitted = Math.min(clientWidth / width, clientHeight / height);
+    const current = this.#canvas.clientWidth / width;
+    const zoom = Math.min(MAX_ZOOM, current * ZOOM_STEP ** -notches);
+    this.#zoomTo(zoom <= fitted ? null : zoom, event.clientX, event.clientY);
+  }
+
+  /** Dragging moves the view, also with the middle button while something else is done. */
+  #letPan(stage) {
+    let last = null;
+    stage.addEventListener('pointerdown', (event) => {
+      if (this.#zoom === null || (event.button !== 0 && event.button !== 1)) return;
+      // Not for the scroll bars
+      if (event.target === stage && event.offsetX > stage.clientWidth) return;
+      if (event.target === stage && event.offsetY > stage.clientHeight) return;
+      last = event;
+      stage.setPointerCapture(event.pointerId);
+      stage.classList.add('panning');
+    });
+    stage.addEventListener('pointermove', (event) => {
+      if (last === null) return;
+      stage.scrollLeft -= event.clientX - last.clientX;
+      stage.scrollTop -= event.clientY - last.clientY;
+      last = event;
+    });
+    const stop = () => {
+      last = null;
+      stage.classList.remove('panning');
+    };
+    stage.addEventListener('pointerup', stop);
+    stage.addEventListener('pointercancel', stop);
+    // The middle button would scroll by itself.
+    stage.addEventListener('mousedown', (event) => {
+      if (event.button === 1) event.preventDefault();
+    });
   }
 
   /** The bitmap when it is loaded, or else the promise of it, which gives null after an error. */

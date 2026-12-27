@@ -100,7 +100,7 @@ export class Patches {
       this.#edit({ color: fromHex(target.value) }),
     );
     for (const id of ['patch-always', 'patch-sometimes', 'patch-from', 'patch-to']) {
-      find(id).addEventListener('change', () => this.#editSpan());
+      find(id).addEventListener('change', () => this.#editSpan(id));
     }
     this.#overlay.addEventListener('pointerdown', this.#onPointerDown);
     this.#overlay.addEventListener('pointermove', this.#onPointerMove);
@@ -139,6 +139,58 @@ export class Patches {
   /** Waits for a click on a spot. */
   clearSpot() {
     if (this.#frames.length > 0) this.#setMode('spot');
+  }
+
+  /** What a record keeps. Folders are numbers in `clips`, and pictures numbers in their folder. */
+  toRecord(clips) {
+    const places = new Map(
+      clips.flatMap(({ pictures }, clip) =>
+        pictures.map((picture, index) => [picture, [clip, index + 1]]),
+      ),
+    );
+    return this.#patches.map(({ spans, points, ...patch }) => {
+      if (patch.shape === 'spot') {
+        const listed = [...points].filter(([picture]) => places.has(picture));
+        return { ...patch, points: listed.map(([picture, at]) => [...places.get(picture), ...at]) };
+      }
+      const known = spans?.filter(({ clip }) => clips.includes(clip));
+      return {
+        ...patch,
+        spans: known?.map((span) => ({ ...span, clip: clips.indexOf(span.clip) })) ?? null,
+      };
+    });
+  }
+
+  /**
+   * The opposite. `clips` has null for folders that were left out, and `numberIn(clip, number)`
+   * gives the present number of a picture, or undefined when it is gone.
+   */
+  fromRecord(patches, clips, numberIn) {
+    this.#selected = null;
+    this.#mode = null;
+    this.#note = '';
+    this.#patches = patches
+      .map(({ spans, points, ...patch }) => {
+        if (patch.shape === 'spot') {
+          const listed = points.flatMap(([clip, number, ...at]) => {
+            const picture = clips[clip]?.pictures[numberIn(clip, number) - 1];
+            return picture ? [[picture, at]] : [];
+          });
+          return { ...patch, points: new Map(listed) };
+        }
+        const known = spans?.filter(({ clip }) => clips[clip]);
+        return {
+          ...patch,
+          spans:
+            known?.map(({ clip, first, last }) => ({
+              clip: clips[clip],
+              first: numberIn(clip, first) ?? 1,
+              last: numberIn(clip, last) ?? clips[clip].pictures.length,
+            })) ?? null,
+        };
+      })
+      // Those that were only used in folders that are gone
+      .filter(({ spans, points }) => (points ? points.size > 0 : spans?.length !== 0));
   }
 
   hasSpot(index) {
@@ -245,7 +297,7 @@ export class Patches {
     this.#changed();
   }
 
-  #editSpan() {
+  #editSpan(changed) {
     if (find('patch-always').checked) return this.#edit({ spans: null });
     const inputs = [find('patch-from'), find('patch-to')];
     if (inputs.some(({ value }) => value === '')) {
@@ -253,7 +305,10 @@ export class Patches {
       return this.#edit({ spans: this.#spansOf(this.#index + 1, this.#index + 1) });
     }
     if (!inputs.every((input) => input.reportValidity())) return;
-    const [first, last] = inputs.map((input) => input.valueAsNumber).sort((a, b) => a - b);
+    let [first, last] = inputs.map((input) => input.valueAsNumber);
+    // The number just typed stays, and the other one follows if it is on the wrong side.
+    if (changed === 'patch-to') first = Math.min(first, last);
+    else last = Math.max(first, last);
     this.#edit({ spans: this.#spansOf(first, last) });
   }
 
@@ -554,6 +609,8 @@ export class Patches {
   #onPointerDown = (event) => {
     if (event.button !== 0) return;
     const { dataset } = event.target;
+    // Anywhere else, the view moves.
+    if (this.#mode !== null || 'handle' in dataset || 'patch' in dataset) event.stopPropagation();
     const start = this.#placeOf(event);
     if (this.#mode === 'pick') {
       this.#mode = null;

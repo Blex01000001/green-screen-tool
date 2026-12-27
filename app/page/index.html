@@ -4,15 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="token" content="{{token}}" />
-    <title>組合影片</title>
-    <link rel="icon" href="data:," />
+    <title>PNG Video Editor</title>
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
     <link rel="stylesheet" href="index.css" />
     <script type="module" src="index.js"></script>
   </head>
   <body>
     <main>
       <header class="top">
-        <h1>組合影片</h1>
+        <div class="title">
+          <h1><img src="icon.svg" alt="" />PNG Video Editor</h1>
+          <button id="show-records" type="button">編輯紀錄…</button>
+          <span id="saved" role="status"></span>
+        </div>
         <div id="tabs" role="tablist" aria-label="功能">
           <button id="tab-combine" type="button" role="tab" aria-controls="panel-combine">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h16v6H4z" /></svg>
@@ -44,7 +48,7 @@
             <input id="folder" type="file" webkitdirectory multiple hidden />
             <p>
               從上到下依序播放。選上一層資料夾，裡面有 PNG 的資料夾會全部加入。
-              瀏覽器會問要不要「上傳」，檔案只會留在這台電腦。
+              瀏覽器會先問你同不同意，檔案只會留在這台電腦。
             </p>
             <ol id="clips"></ol>
             <p id="add-problem" class="problem" role="alert"></p>
@@ -139,11 +143,14 @@
             <input type="radio" name="backdrop" value="#ff0000" title="紅色" aria-label="紅色" />
             <input type="radio" name="backdrop" value="#0000ff" title="藍色" aria-label="藍色" />
           </div>
+          <span class="zoom-hint">滾輪放大，拖曳移動</span>
           <select id="zoom" aria-label="預覽大小">
             <option value="">符合視窗</option>
             <option value="1">100%</option>
             <option value="2">200%</option>
             <option value="4">400%</option>
+            <option value="8">800%</option>
+            <option id="other-zoom" hidden></option>
           </select>
         </div>
         <div id="stage" class="fitted">
@@ -181,6 +188,31 @@
         </div>
       </section>
     </main>
+    <dialog id="records" aria-labelledby="records-title">
+      <div class="heading">
+        <h2 id="records-title">編輯紀錄</h2>
+        <button id="close-records" type="button" aria-label="關閉">✕</button>
+      </div>
+      <p>每支影片的設定都會自動儲存。圖片沒有複製，所以請保留原本的資料夾。</p>
+      <p id="records-problem" class="problem" role="alert"></p>
+      <p id="no-records" hidden>還沒有紀錄。加入資料夾後就會自動儲存。</p>
+      <ol id="record-list"></ol>
+      <div class="buttons"><button id="new-video" type="button">開始新影片</button></div>
+    </dialog>
+
+    <dialog id="reopen" aria-labelledby="reopen-name">
+      <h2 id="reopen-name"></h2>
+      <p>需要先找回這些資料夾。可以一次把它們都拖進來，也可以選它們的上一層資料夾。</p>
+      <ol id="missing"></ol>
+      <p id="reopen-problem" class="problem" role="alert"></p>
+      <div class="buttons">
+        <button id="cancel-reopen" type="button">取消</button>
+        <button id="skip-folders" type="button">略過缺少的</button>
+        <button id="choose-again" type="button">選資料夾…</button>
+        <button id="allow-folders" type="button" class="primary">同意讀取</button>
+      </div>
+    </dialog>
+
     <div id="drop" hidden>放開就會加入</div>
   </body>
 </html>

@@ -7,6 +7,8 @@ program, which listens on this computer alone.
 import io
 import json
 import multiprocessing as mp
+import os
+import re
 import secrets
 import subprocess
 import sys
@@ -30,16 +32,21 @@ PAGE = Path(__file__).resolve().parent / "page"
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.css": ("index.css", "text/css; charset=utf-8"),
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
     **{
         f"/{name}": (name, "text/javascript; charset=utf-8")
         for name in (
-            "index.js", "folders.js", "look.js", "patches.js", "preview.js", "server.js", "timeline.js",
-            "wheel.js",
+            "index.js", "folders.js", "look.js", "patches.js", "preview.js", "records.js", "server.js",
+            "sources.js", "timeline.js", "wheel.js",
         )
     },
 }
 KINDS = {".mp4": "video/mp4", ".webm": "video/webm"}
 MAX_RATE = 60
+# What was chosen for each video. A new version of the tool does not cover this folder.
+RECORDS = Path(__file__).resolve().parent.parent / "records"
+# The browser remembers the folders of a page only as long as its address stays the same.
+PORT = 47615
 # Finished videos wait here for the browser to save them.
 FINISHED = Path(tempfile.gettempdir()) / "green-screen-tool"
 KEPT_SECONDS = 24 * 60 * 60
@@ -286,6 +293,70 @@ def follow(body):
     return {"points": points, "target": target, "large": False}
 
 
+# ---------- records ----------
+
+
+def record_path(request):
+    if not re.fullmatch(r"[0-9a-f]{32}", str(request["id"])):
+        raise ValueError("not a record")
+    return RECORDS / f"{request['id']}.json"
+
+
+def save_record(request):
+    path = record_path(request)
+    partial = path.with_suffix(".part")
+    try:
+        RECORDS.mkdir(exist_ok=True)
+        partial.write_text(json.dumps({**request, "saved": time.time()}, ensure_ascii=False), "utf-8")
+        partial.replace(path)
+    except OSError as error:
+        raise Problem("編輯紀錄存不進去。請確認磁碟還有空間，而且工具的資料夾可以寫入。") from error
+    return {}
+
+
+def open_record(request):
+    try:
+        return {"record": json.loads(record_path(request).read_text("utf-8"))}
+    except (OSError, ValueError) as error:
+        raise Problem("讀不到這份紀錄，檔案可能壞掉或被刪掉了。") from error
+
+
+def delete_record(request):
+    try:
+        record_path(request).unlink(missing_ok=True)
+    except OSError as error:
+        raise Problem("刪不掉這份紀錄，請再試一次。") from error
+    return {}
+
+
+def list_records(_):
+    """What the list shows of each record, the last one that was changed first."""
+    found = []
+    for path in RECORDS.glob("*.json"):
+        try:
+            record = json.loads(path.read_text("utf-8"))
+            found.append({
+                "id": record["id"],
+                "name": str(record["name"]),
+                "saved": float(record["saved"]),
+                "folders": [str(clip["name"]) for clip in record["clips"]],
+                "count": int(record["count"]),
+                "seconds": float(record["seconds"]),
+            })
+        except (OSError, ValueError, KeyError, TypeError):
+            # one broken file must not hide the others
+            traceback.print_exc()
+    return {"records": sorted(found, key=lambda record: -record["saved"])}
+
+
+RECORD_WORK = {
+    "/records": list_records,
+    "/records/save": save_record,
+    "/records/open": open_record,
+    "/records/delete": delete_record,
+}
+
+
 def remove_old_videos():
     for path in FINISHED.glob("*"):
         try:
@@ -377,6 +448,8 @@ class Handler(BaseHTTPRequestHandler):
                 value = follow(body)
             elif self.path == "/export":
                 value = self.server.export.run(body)
+            elif self.path in RECORD_WORK:
+                value = RECORD_WORK[self.path](body.request())
             elif self.path == "/cancel":
                 self.server.export.cancelled.set()
                 value = {}
@@ -394,16 +467,30 @@ class Handler(BaseHTTPRequestHandler):
         return status, "application/json", json.dumps(value).encode("ascii")
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows, this would let two programs use the same port.
+    allow_reuse_address = os.name != "nt"
+
+
+def new_server():
+    try:
+        return Server(("127.0.0.1", PORT), Handler)
+    except OSError:
+        # The page is open twice, or another program is there. The folders of records have to
+        # be chosen again then.
+        return Server(("127.0.0.1", 0), Handler)
+
+
 def main():
     remove_old_videos()
     count = workers()
     with mp.get_context("spawn").Pool(count) as pool:
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        server.daemon_threads = True
+        server = new_server()
         server.token = secrets.token_hex(16)
         server.export = Export(pool, count * 2)
         address = f"http://127.0.0.1:{server.server_port}/"
-        print("組合影片\n")
+        print("PNG Video Editor\n")
         print(f"網頁已經在瀏覽器打開。沒有出現的話，請自己打開這個網址：\n{address}\n")
         print("使用時請不要關閉這個視窗。用完直接關掉就好。", flush=True)
         webbrowser.open(address)

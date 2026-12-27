@@ -42,6 +42,15 @@ export class LookSettings {
     });
   }
 
+  /** Shows other settings, without calling `onChange`. */
+  set values(values) {
+    for (const [key, { input, show }] of this.#inputs) {
+      input.value = values[key] ?? input.defaultValue;
+      show();
+    }
+    this.#watermarks.checked = values.watermarks === true;
+  }
+
   get values() {
     const numbers = [...this.#inputs].map(([key, { input }]) => [key, input.valueAsNumber]);
     return { ...Object.fromEntries(numbers), watermarks: this.#watermarks.checked };

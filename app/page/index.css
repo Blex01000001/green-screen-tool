@@ -158,7 +158,7 @@ input[type='number']:invalid {
 }
 
 #zoom {
-  margin-left: auto;
+  margin-left: 10px;
 }
 
 #backdrops {
@@ -194,6 +194,25 @@ input[type='number']:invalid {
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: 6px;
+}
+
+#stage:not(.fitted) {
+  cursor: grab;
+}
+
+#stage.panning,
+#stage.panning * {
+  cursor: grabbing;
+}
+
+#picture.enlarged {
+  image-rendering: pixelated;
+}
+
+.zoom-hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 #stage.fitted {
@@ -609,6 +628,92 @@ a {
   background: var(--surface);
 }
 
+.title {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+
+.title h1 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.title img {
+  width: 26px;
+  height: 26px;
+}
+
+#saved {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#saved.problem {
+  color: var(--warning);
+  white-space: normal;
+}
+
+dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--background);
+  color: inherit;
+}
+
+dialog[open] {
+  display: grid;
+  gap: 12px;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+#record-list,
+#missing {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#record-list li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+#record-list li div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+#record-list strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#missing .found {
+  color: var(--muted);
+}
+
 #summary {
   text-align: right;
 }
@@ -854,8 +959,8 @@ a {
     gap: 0;
   }
 
-  h1 {
-    display: none;
+  .title {
+    padding-top: 8px;
   }
 
   #tabs button {
