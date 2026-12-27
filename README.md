@@ -57,15 +57,16 @@ tab are always needed.
    pictures or in some.
 3. **去背**: remove the green screen. **點選清除** clears a small spot that it left, such as a
    white speck between an arm and the body: click it once, and it is found in the pictures
-   around it, also when it moves. While the green screen is kept, the spot gets the color of
-   the background instead.
+   around it, also when it moves. **筆刷** paints over what a click does not catch, in the
+   picture in view only, and **復原筆刷** brings back what was painted by mistake. While the
+   green screen is kept, these places get the color of the background instead.
 4. **輸出**: set the pictures per second, 24 unless you change it, and a file name. Press
    **輸出影片**. The browser saves the video in its download folder.
 
 The timeline shows the folders and the covered areas. Click it to go to a picture, and
 drag a folder to change the order. The mouse wheel moves the sliders and the timeline by
 one picture. Space plays and stops. Over the preview, the wheel makes the picture larger
-and dragging moves it.
+and dragging moves it. While a brush is in use, the middle mouse button does.
 
 Everything is saved while you work, in the folder `records` of the tool. **編輯紀錄…**
 opens an earlier video again. The pictures are not copied, so keep their folders. Chrome
@@ -96,8 +97,7 @@ is odd, the last column or row of pixels is left out.
 | **去綠邊範圍** | How deep below the outline green is taken out of the colors | 0 to 8 pixels | 4.5 |
 | Watermarks | Clears the top left and bottom right corners, where video generators put their mark, but keeps the character | on or off | on; off on the page |
 
-Only desk-pet can give single frames settings of their own, and paint over places by hand,
-frame by frame, with **筆刷**.
+Only desk-pet can give single frames settings of their own.
 
 ## What the videos need
 

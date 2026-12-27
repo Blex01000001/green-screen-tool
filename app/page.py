@@ -384,6 +384,12 @@ def checked_record(record):
             for clip, number, x, y in patch["points"]:
                 numbers([number, x, y])
                 clips[clip]
+        elif patch["shape"] == "brush":
+            for stroke in patch["strokes"]:
+                numbers([stroke["number"], stroke["size"], *stroke["points"][0]])
+                clips[stroke["clip"]]
+                for x, y in stroke["points"]:
+                    numbers([x, y])
         elif patch["shape"] in ("rectangle", "ellipse"):
             numbers([patch[key] for key in ("x", "y", "width", "height")])
             for span in patch["spans"] or []:

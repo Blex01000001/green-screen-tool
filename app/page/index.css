@@ -242,6 +242,10 @@ input[type='number']:invalid {
   cursor: crosshair;
 }
 
+#overlay.painting {
+  cursor: none;
+}
+
 #overlay > * {
   stroke: #ff2bd6;
   stroke-width: 1.5px;
@@ -267,6 +271,28 @@ input[type='number']:invalid {
   stroke-dasharray: 3 3;
 }
 
+/* A stroke is as wide as what it covers. */
+#overlay .stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: none;
+}
+
+/* Shows what was painted until the picture does. */
+#overlay > .fresh {
+  stroke-opacity: 0.5;
+}
+
+#overlay > .fresh.eraser {
+  stroke: #2b8cff;
+}
+
+#overlay > .painted {
+  stroke: none;
+  pointer-events: none;
+}
+
 #overlay.passive {
   pointer-events: none;
 }
@@ -286,16 +312,16 @@ body:not([data-tab='patch'], [data-tab='key']) #overlay {
 }
 
 .playing #overlay > *,
-body:not([data-tab='patch']) #overlay > :not(.ring) {
+body:not([data-tab='patch']) #overlay > :not(.ring, .fresh) {
   stroke: none;
   fill-opacity: 1;
   pointer-events: none;
 }
 
-/* Areas belong to one tab, and spots to the other. */
-.playing #overlay > :is(.handle, .ring),
+/* Areas belong to one tab, and leftovers to the other. */
+.playing #overlay > :is(.handle, .ring, .fresh),
 body:not([data-tab='patch']) #overlay > :is(.handle, .unused),
-body:not([data-tab='key']) #overlay > .ring {
+body:not([data-tab='key']) #overlay > :is(.ring, .fresh) {
   display: none;
 }
 
@@ -509,12 +535,14 @@ form {
   border: 1px solid var(--line);
 }
 
-#spot-tolerance {
+#spot-tolerance,
+#brush-size {
   flex: 1;
   min-width: 0;
 }
 
-#spot-tolerance-text {
+#spot-tolerance-text,
+#brush-size-text {
   min-width: 2em;
   text-align: right;
 }
