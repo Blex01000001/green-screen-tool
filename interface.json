@@ -4,5 +4,6 @@
   "pictures": true,
   "adjust": true,
   "frames": true,
-  "patches": true
+  "patches": true,
+  "spots": true
 }
