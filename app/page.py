@@ -4,9 +4,15 @@ The page keeps the files. It sends the chosen ones only when they are needed, an
 program, which listens on this computer alone.
 """
 
+import signal
+
+if __name__ == "__main__":
+    # Ctrl+C just ends the program while it loads.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+import http.client
 import io
 import json
-import multiprocessing as mp
 import os
 import re
 import secrets
@@ -26,7 +32,9 @@ import numpy as np
 from PIL import Image
 
 import keyer
-from main import QUIET, SAVE_FAILED, Problem, read_color, read_look, read_patches, workers, writer
+from main import (
+    QUIET, SAVE_FAILED, Problem, new_pool, read_color, read_look, read_patches, workers, writer,
+)
 
 PAGE = Path(__file__).resolve().parent / "page"
 FILES = {
@@ -45,8 +53,9 @@ KINDS = {".mp4": "video/mp4", ".webm": "video/webm"}
 MAX_RATE = 60
 # What was chosen for each video. A new version of the tool does not cover this folder.
 RECORDS = Path(__file__).resolve().parent.parent / "records"
-# The browser remembers the folders of a page only as long as its address stays the same.
-PORT = 47615
+# The browser remembers the folders of a page only as long as its address stays the same. Windows
+# can keep a port for itself, so there are others, always tried in this order.
+PORTS = (47615, 38615, 28615, 18615)
 # The key of the record inside the comment of a video, where other programs may write as well.
 RECORD_KEY = "png-video-editor"
 NO_RECORD = "這支影片裡沒有編輯紀錄。只有用 PNG Video Editor 輸出，而且有存進紀錄的影片才能打開。"
@@ -572,27 +581,51 @@ class Server(ThreadingHTTPServer):
     # On Windows, this would let two programs use the same port.
     allow_reuse_address = os.name != "nt"
 
+    def handle_error(self, request, client_address):
+        # The browser may leave at any time.
+        if not isinstance(sys.exception(), ConnectionError):
+            super().handle_error(request, client_address)
+
 
 def new_server():
+    was_open = False
+    for port in PORTS:
+        try:
+            server = Server(("127.0.0.1", port), Handler)
+            break
+        except OSError:
+            was_open = was_open or is_open(port)
+    else:
+        server = Server(("127.0.0.1", 0), Handler)
+    if was_open:
+        print("另一個 PNG Video Editor 還開著，所以這次的網址不一樣。")
+        print("打開以前的編輯紀錄時，可能要重新選資料夾。建議只留一個視窗。\n")
+    return server
+
+
+def is_open(port):
+    """Whether this program is already running at this port."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
     try:
-        return Server(("127.0.0.1", PORT), Handler)
-    except OSError:
-        # The page is open twice, or another program is there. The folders of records have to
-        # be chosen again then.
-        return Server(("127.0.0.1", 0), Handler)
+        connection.request("GET", "/")
+        return b"<title>PNG Video Editor</title>" in connection.getresponse().read()
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
 
 
 def main():
+    print("PNG Video Editor\n", flush=True)
     remove_old_videos()
     count = workers()
-    with mp.get_context("spawn").Pool(count) as pool:
+    with new_pool(count) as pool:
         server = new_server()
         server.token = secrets.token_hex(16)
         server.export = Export(pool, count * 2)
         address = f"http://127.0.0.1:{server.server_port}/"
-        print("PNG Video Editor\n")
         print(f"網頁已經在瀏覽器打開。沒有出現的話，請自己打開這個網址：\n{address}\n")
-        print("使用時請不要關閉這個視窗。用完直接關掉就好。", flush=True)
+        print("使用時請不要關閉這個視窗。用完按右上角的 X 關掉就好。", flush=True)
         webbrowser.open(address)
         server.serve_forever()
 
@@ -600,6 +633,7 @@ def main():
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="replace")
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         main()
     except KeyboardInterrupt:

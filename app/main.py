@@ -1,10 +1,12 @@
 """Turns green-screen videos into transparent VP9 WebM files, entirely on this computer."""
 
 import argparse
+import ctypes
 import json
 import multiprocessing as mp
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -594,6 +596,29 @@ def workers():
     return max(1, min(8, (os.cpu_count() or 2) - 1))
 
 
+def leave_interrupts():
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+
+def new_pool(count):
+    """Helper processes that leave Ctrl+C to this one, which ends them.
+
+    They would show errors otherwise, and be replaced while this one is ending.
+    """
+    # New processes take this over, so it also works before they run any code of their own.
+    if os.name == "nt":
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, True)
+    else:
+        before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        return mp.get_context("spawn").Pool(count, leave_interrupts)
+    finally:
+        if os.name == "nt":
+            ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+        else:
+            signal.signal(signal.SIGINT, before)
+
+
 def run_for_program(arguments):
     """Converts one video for another program. See interface.md."""
     parser = argparse.ArgumentParser(allow_abbrev=False)
@@ -623,7 +648,7 @@ def run_for_program(arguments):
                 report.send("known-character")
                 return 1
         count = workers()
-        with mp.get_context("spawn").Pool(count) as pool:
+        with new_pool(count) as pool:
             character = known
             if options.new_character is not None:
                 source = options.measure or options.video
@@ -657,7 +682,7 @@ def main():
     look = keyer.Look(shrink=ask_for_shrink())
     count, report = workers(), Console()
     failed = Counter()
-    with mp.get_context("spawn").Pool(count) as pool:
+    with new_pool(count) as pool:
         for path in paths:
             print(f"\n{path.name}")
             try:
