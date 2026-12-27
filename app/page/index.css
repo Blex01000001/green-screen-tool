@@ -126,8 +126,27 @@ input[type='number']:invalid {
   border-right: 1px solid var(--line);
 }
 
+#views {
+  display: flex;
+  gap: 12px;
+}
+
+#views label,
+#patch-tools label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+#views input,
+#patch-tools label input {
+  margin: 0;
+}
+
 .toolbar {
   display: flex;
+  gap: 20px;
   align-items: center;
   min-height: 32px;
 }
@@ -174,6 +193,66 @@ input[type='number']:invalid {
 #stage.fitted {
   overflow: hidden;
   container-type: size;
+}
+
+#sheet {
+  position: relative;
+}
+
+#picture {
+  display: block;
+}
+
+#overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  outline: none;
+  touch-action: none;
+}
+
+#overlay.aiming {
+  cursor: crosshair;
+}
+
+#overlay > * {
+  stroke: #ff2bd6;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+  cursor: move;
+}
+
+#overlay.aiming > * {
+  cursor: inherit;
+}
+
+/* What is below has to be seen while it is being covered. */
+#overlay > .selected {
+  fill-opacity: 0.5;
+}
+
+#overlay > .unused {
+  stroke-dasharray: 5 4;
+}
+
+#overlay > .handle {
+  fill: #fff;
+}
+
+/* Only the finished picture counts while it plays. */
+.playing #overlay {
+  pointer-events: none;
+}
+
+.playing #overlay > * {
+  stroke: none;
+  fill-opacity: 1;
+}
+
+.playing #overlay > .handle {
+  display: none;
 }
 
 #stage > * {
@@ -302,6 +381,61 @@ form {
 
 .clip .range label:last-child {
   margin-left: auto;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+#patch-tools {
+  display: grid;
+  gap: 10px;
+}
+
+[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+#patch-list {
+  display: grid;
+  gap: 4px;
+  max-height: 148px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+#patch-list li {
+  display: flex;
+  gap: 4px;
+}
+
+#patch-list button:first-child {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--line);
+}
+
+#patch-color {
+  width: 36px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 .choice {

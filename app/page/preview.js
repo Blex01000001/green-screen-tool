@@ -12,6 +12,7 @@ const find = (id) => document.getElementById(id);
 /** Plays the chosen pictures. While it stands still, it can show the finished transparent one. */
 export class Preview {
   #look;
+  #patches;
   #onClip;
   #canvas = find('picture');
   #frames = [];
@@ -26,8 +27,9 @@ export class Preview {
   #timer = 0;
   #request = new AbortController();
 
-  constructor(look, onClip) {
+  constructor(look, patches, onClip) {
     this.#look = look;
+    this.#patches = patches;
     this.#onClip = onClip;
     find('play').addEventListener('click', () => (this.#isPlaying ? this.pause() : this.#play()));
     find('position').addEventListener('input', ({ target }) => {
@@ -36,6 +38,7 @@ export class Preview {
     });
     find('zoom').addEventListener('change', () => this.#resize());
     find('backdrops').addEventListener('change', () => this.#paintBackdrop());
+    find('views').addEventListener('change', () => this.refresh());
     requestAnimationFrame(this.#tick);
   }
 
@@ -50,7 +53,7 @@ export class Preview {
     );
     const isEmpty = frames.length === 0;
     find('empty').hidden = !isEmpty;
-    this.#canvas.hidden = isEmpty;
+    find('sheet').hidden = isEmpty;
     find('play').disabled = isEmpty;
     find('position').disabled = isEmpty;
     find('position').max = Math.max(1, frames.length);
@@ -64,9 +67,20 @@ export class Preview {
     this.#show(this.#frames.findIndex((frame) => frame.clip === clip && frame.picture === picture));
   }
 
-  pause() {
+  /** Stops at the picture with this place in the video, counted from 0. */
+  showIndex(index) {
     this.#isPlaying = false;
-    this.refresh();
+    this.#show(index);
+  }
+
+  pause() {
+    this.showIndex(this.#index);
+  }
+
+  /** Shows the picture before the green screen is removed. */
+  showOriginal() {
+    document.querySelector('[name="view"][value="original"]').checked = true;
+    this.pause();
   }
 
   /** Shows the same picture with new settings. */
@@ -88,12 +102,15 @@ export class Preview {
     const frame = this.#frames[index];
     find('position').value = index + 1;
     find('position-text').textContent = frame ? `第 ${index + 1} / ${this.#frames.length} 張` : '';
+    find('stage').classList.toggle('playing', this.#isPlaying);
+    this.#patches.showIndex(index);
     this.#onClip(frame?.clip);
     if (!frame) {
       this.#describe('');
       return;
     }
-    this.#describe(this.#isKeyed ? '（播放時顯示原圖，暫停時顯示去背結果）' : '');
+    const isResult = document.querySelector('[name="view"]:checked').value === 'result';
+    this.#describe(this.#isKeyed && isResult ? '（播放時顯示原圖，暫停時顯示去背結果）' : '');
     const bitmap = this.#bitmap(frame.picture);
     if (bitmap instanceof ImageBitmap) {
       this.#draw(frame, bitmap);
@@ -107,7 +124,9 @@ export class Preview {
       });
     }
     this.#canvas.dataset.keyed = '';
-    if (this.#isKeyed && !this.#isPlaying) {
+    // The program covers the areas in the finished picture.
+    find('overlay').style.visibility = '';
+    if (this.#isKeyed && isResult && !this.#isPlaying) {
       this.#timer = setTimeout(() => this.#showKeyed(frame, index), CALM);
     }
   }
@@ -141,6 +160,7 @@ export class Preview {
       const request = {
         name: frame.clip.name,
         look: this.#look.values,
+        patches: this.#patches.at(index),
         pictures: pictures.map(({ file }) => ({ name: file.name, size: file.size })),
       };
       const response = await send('/preview', body(request, pictures), signal);
@@ -152,6 +172,7 @@ export class Preview {
       const image = await createImageBitmap(await response.blob());
       if (!signal.aborted) {
         this.#canvas.dataset.keyed = String(index);
+        find('overlay').style.visibility = 'hidden';
         this.#draw(frame, image);
         this.#describe('去背結果');
       }

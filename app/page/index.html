@@ -13,6 +13,10 @@
     <main>
       <section class="viewer" aria-label="預覽">
         <div class="toolbar">
+          <div id="views" role="radiogroup" aria-label="看哪一種畫面" hidden>
+            <label><input type="radio" name="view" value="result" checked /> 去背結果</label>
+            <label><input type="radio" name="view" value="original" /> 原圖</label>
+          </div>
           <div id="backdrops" role="radiogroup" aria-label="預覽的背景" hidden>
             <input type="radio" name="backdrop" value="" title="透明格子" aria-label="透明格子" checked />
             <input type="radio" name="backdrop" value="#000000" title="黑色" aria-label="黑色" />
@@ -30,7 +34,10 @@
         </div>
         <div id="stage" class="fitted">
           <p id="empty">把一個或多個 PNG 資料夾拖到這裡</p>
-          <canvas id="picture" hidden></canvas>
+          <div id="sheet" hidden>
+            <canvas id="picture"></canvas>
+            <svg id="overlay" tabindex="0" aria-label="修補的位置"></svg>
+          </div>
         </div>
         <div class="player">
           <button id="play" type="button" disabled>播放</button>
@@ -55,6 +62,30 @@
             </p>
             <ol id="clips"></ol>
             <p id="add-problem" class="problem" role="alert"></p>
+          </section>
+
+          <section>
+            <h2>修補</h2>
+            <p id="patch-hint" role="status"></p>
+            <div class="row">
+              <button id="add-rectangle" type="button">＋ 方形</button>
+              <button id="add-ellipse" type="button">＋ 橢圓形</button>
+            </div>
+            <ol id="patch-list" hidden></ol>
+            <div id="patch-tools" hidden>
+              <div class="row" role="radiogroup" aria-label="蓋上的顏色">
+                <label><input id="patch-green" type="radio" name="patch-fill" /> <span id="patch-green-text"></span></label>
+                <label><input id="patch-colored" type="radio" name="patch-fill" /> 顏色</label>
+                <input id="patch-color" type="color" value="#ffffff" aria-label="顏色" />
+                <button id="pick-color" type="button">從畫面吸</button>
+              </div>
+              <div class="row" role="radiogroup" aria-label="用在哪些圖片">
+                <label><input id="patch-always" type="radio" name="patch-frames" /> 全部</label>
+                <label><input id="patch-sometimes" type="radio" name="patch-frames" /> 第</label>
+                <input id="patch-from" type="number" min="1" aria-label="修補從第幾張" /> 到
+                <input id="patch-to" type="number" min="1" aria-label="修補到第幾張" /> 張
+              </div>
+            </div>
           </section>
 
           <section>

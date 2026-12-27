@@ -24,7 +24,7 @@ import numpy as np
 from PIL import Image
 
 import keyer
-from main import QUIET, SAVE_FAILED, Problem, read_look, workers, writer
+from main import QUIET, SAVE_FAILED, Problem, read_look, read_patches, workers, writer
 
 PAGE = Path(__file__).resolve().parent / "page"
 FILES = {
@@ -32,7 +32,7 @@ FILES = {
     "/index.css": ("index.css", "text/css; charset=utf-8"),
     **{
         f"/{name}": (name, "text/javascript; charset=utf-8")
-        for name in ("index.js", "folders.js", "look.js", "preview.js", "server.js")
+        for name in ("index.js", "folders.js", "look.js", "patches.js", "preview.js", "server.js")
     },
 }
 KINDS = {".mp4": "video/mp4", ".webm": "video/webm"}
@@ -148,9 +148,9 @@ class Export:
         finally:
             self.busy.release()
 
-    def _frames(self, body, clips, is_keyed):
+    def _frames(self, body, clips, is_keyed, patches):
         """All pictures in order, each with the background of its folder when that is needed."""
-        first = None
+        first, number = None, 0
         for clip in clips:
             background = None
             for listed in clip["pictures"]:
@@ -164,10 +164,12 @@ class Export:
                         f"圖片大小不一樣：「{clip['name']}」的「{listed['name']}」是 {w}x{h}，"
                         f"第一張是 {first[0]}x{first[1]}。"
                     )
-                frame = even(frame)
                 if is_keyed and background is None:
                     background = green_of(frame, clip["name"])
-                yield frame, background
+                elif patches and background is None:
+                    background, _ = keyer.background_of(frame)
+                number += 1
+                yield even(keyer.covered(frame, patches, number, background)), background
 
     def _cut(self, frames, look):
         """Cuts out several frames at once, with only a few in memory."""
@@ -185,7 +187,7 @@ class Export:
         if f".{kind}" not in KINDS or not 1 <= rate <= MAX_RATE:
             raise ValueError("unknown kind or rate")
         is_keyed = kind == "webm"
-        frames = self._frames(body, clips, is_keyed)
+        frames = self._frames(body, clips, is_keyed, read_patches(request))
         if is_keyed:
             pictures = self._cut(frames, read_look(request["look"]))
         else:
@@ -232,9 +234,10 @@ class Export:
 def preview(body):
     """One finished frame as PNG. The first picture of its folder gives the background."""
     request = body.request()
-    first, wanted = (even(body.picture(listed)) for listed in request["pictures"])
+    first, wanted = (body.picture(listed) for listed in request["pictures"])
     background = green_of(first, request["name"])
-    picture, _ = cut_out(wanted, background, read_look(request["look"]))
+    wanted = keyer.covered(wanted, read_patches(request), 1, background)
+    picture, _ = cut_out(even(wanted), background, read_look(request["look"]))
     data = io.BytesIO()
     Image.fromarray(picture).save(data, "PNG", compress_level=1)
     return data.getvalue()
@@ -322,7 +325,11 @@ class Handler(BaseHTTPRequestHandler):
                 return status, "image/png", preview(body)
             if self.path == "/green":
                 picture = body.picture(body.request()["picture"])
-                value = {"green": is_green(*keyer.background_of(picture))}
+                background, share = keyer.background_of(picture)
+                value = {
+                    "green": is_green(background, share),
+                    "color": [int(v) for v in background.round()],
+                }
             elif self.path == "/export":
                 value = self.server.export.run(body)
             elif self.path == "/cancel":
