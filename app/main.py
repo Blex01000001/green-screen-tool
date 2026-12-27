@@ -362,11 +362,15 @@ def read_look(values):
             for name, (low, high) in keyer.LIMITS.items()
             if name in values
         }
-        if "shrink" in numbers:
-            numbers["shrink"] = round(numbers["shrink"])
         return keyer.Look(**numbers, watermarks=values.get("watermarks", True) is not False)
     except (TypeError, ValueError, AttributeError) as error:
         raise Problem("讀不到去背的設定，請再試一次。") from error
+
+
+def read_looks(request):
+    """The settings for all frames, and the frames, counted from 1, that have their own."""
+    own = {int(entry["frame"]): read_look(entry["settings"]) for entry in request.get("frames", [])}
+    return read_look(request["convert"]), own
 
 
 def adjust(path, character, report):
@@ -382,7 +386,7 @@ def adjust(path, character, report):
         try:
             request = json.loads(line)
             if "convert" in request:
-                return read_look(request["convert"])
+                return read_looks(request)
             wanted, output = max(1, int(request["preview"])), Path(request["output"])
             look = read_look(request["settings"])
         except (KeyError, TypeError, ValueError) as error:
@@ -398,7 +402,7 @@ def adjust(path, character, report):
     return None
 
 
-def convert(path, result, character, pool, ahead, report, look=keyer.DEFAULT_LOOK):
+def convert(path, result, character, pool, ahead, report, look=keyer.DEFAULT_LOOK, own={}):
     source, background = open_source(path)
     rate = source.rate
     crop, size = crop_for(character, source.width, source.height)
@@ -407,7 +411,10 @@ def convert(path, result, character, pool, ahead, report, look=keyer.DEFAULT_LOO
     out = writer(partial, size, rate)
     cut_at, faint, count, start = {}, [], 0, time.monotonic()
     try:
-        jobs = ((f, background, crop, size, look) for f in source.frames())
+        jobs = (
+            (f, background, crop, size, own.get(number, look))
+            for number, f in enumerate(source.frames(), 1)
+        )
         for picture, touches, share in in_order(pool, _cut, jobs, ahead):
             try:
                 out.stdin.write(picture.tobytes())
@@ -496,12 +503,12 @@ def run_for_program(arguments):
             if options.new_character is not None:
                 source = options.measure or options.video
                 character = measure(source, name, pool, count * 2, report)
-            look = keyer.DEFAULT_LOOK
+            looks = ()
             if options.adjust:
-                look = adjust(options.video, character, report)
-                if look is None:
+                looks = adjust(options.video, character, report)
+                if looks is None:
                     return 1
-            convert(options.video, options.output, character, pool, count * 2, report, look)
+            convert(options.video, options.output, character, pool, count * 2, report, *looks)
         if character is not known:
             save_characters([c for c in characters if c is not known] + [character])
         report.send("finished")
