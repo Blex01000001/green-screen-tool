@@ -1,4 +1,5 @@
 {
   "interface": 1,
-  "command": ["app/python/python.exe", "-I", "app/main.py"]
+  "command": ["app/python/python.exe", "-I", "app/main.py"],
+  "pictures": true
 }
