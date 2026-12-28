@@ -226,10 +226,10 @@ TEXTS = {
     ),
     "update_needs_all": (
         "新版需要更新附帶的 Python 或 FFmpeg，不能自動更新，請重新下載完整的 zip：\n"
-        "https://github.com/Blex01000001/green-screen-tool/releases/latest\n"
+        "https://github.com/Blex01000001/png-green-screen-tool/releases/latest\n"
         "這次先開啟目前的版本。",
         "The new version needs another Python or FFmpeg, so download the complete zip again:\n"
-        "https://github.com/Blex01000001/green-screen-tool/releases/latest\n"
+        "https://github.com/Blex01000001/png-green-screen-tool/releases/latest\n"
         "The version that is here opens this time.",
     ),
     "update_git": (

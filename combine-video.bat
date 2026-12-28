@@ -10,6 +10,6 @@ rem line by line. Everything after the update must stay on this one line.
 :incomplete
 echo This folder holds only the code of the tool, without Python and FFmpeg.
 echo Download the complete zip instead:
-echo https://github.com/Blex01000001/green-screen-tool/releases/latest
+echo https://github.com/Blex01000001/png-green-screen-tool/releases/latest
 echo.
 pause

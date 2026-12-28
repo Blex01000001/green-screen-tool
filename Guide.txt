@@ -71,7 +71,7 @@ Updating the tool
 - A few new versions need another Python or FFmpeg. The tool then asks you to download the
   complete ZIP again. Extract it over the old folder. Until then, the version that is here
   keeps working. Download:
-  https://github.com/Blex01000001/green-screen-tool/releases/latest
+  https://github.com/Blex01000001/png-green-screen-tool/releases/latest
 
 On its own
 1. Extract the whole folder, for example to E:\Code\green-screen-tool. Do not run it inside

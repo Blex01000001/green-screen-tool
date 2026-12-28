@@ -1,4 +1,4 @@
-# green-screen-tool
+# png-green-screen-tool
 
 Turns green-screen videos of a character into transparent WebM videos (VP9 with
 alpha), entirely on your own computer. All actions of one character get the same
@@ -16,7 +16,7 @@ There are three ways to use it:
 
 ## Download
 
-**[Download the complete ZIP for Windows](https://github.com/Blex01000001/green-screen-tool/releases/latest)**,
+**[Download the complete ZIP for Windows](https://github.com/Blex01000001/png-green-screen-tool/releases/latest)**,
 extract it and double-click a BAT file. There is nothing to install. When it is opened for the
 first time, and every time after that, the tool [updates itself](#updates) to the newest version,
 so it does not matter when the ZIP is older than the code here. The folder comes with a guide in

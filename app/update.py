@@ -23,7 +23,7 @@ from texts import say, use_chosen_language
 
 APP = Path(__file__).resolve().parent
 ROOT = APP.parent
-REPOSITORY = "Blex01000001/green-screen-tool"
+REPOSITORY = "Blex01000001/png-green-screen-tool"
 CODE = f"https://codeload.github.com/{REPOSITORY}/zip/refs/heads/main"
 PULL = f"https://api.github.com/repos/{REPOSITORY}/pulls/{{number}}"
 # Python on Windows knows only the certificates that Windows has needed before.
