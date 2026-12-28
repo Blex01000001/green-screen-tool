@@ -6,6 +6,11 @@ app/first-characters.json
 records/
 # What was chosen on the page.
 settings.json
+# Made by updates
+app/installed.json
+app/trial.json
+app/update-work/
+app/in-use.lock
 # Downloaded parts of the Windows folder
 app/python/
 app/ffmpeg.exe

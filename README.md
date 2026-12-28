@@ -1,4 +1,4 @@
-# green-screen-tool
+# png-green-screen-tool
 
 Turns green-screen videos of a character into transparent WebM videos (VP9 with
 alpha), entirely on your own computer. All actions of one character get the same
@@ -14,10 +14,17 @@ There are three ways to use it:
 | [`remove-green.bat`](#remove-greenbat) | Green-screen videos | A transparent WebM for each | **Shrink edge** only |
 | [`combine-video.bat`](#combine-videobat) | Folders of PNG files | One MP4 or transparent WebM | All, the same for every picture, with a preview |
 
-This repository holds the code only. See
-[Putting the Windows folder together](#putting-the-windows-folder-together) for what
-else it needs to run. The finished folder comes with a guide in English,
-[Guide.txt](Guide.txt), and in Chinese, [說明.txt](說明.txt).
+## Download
+
+**[Download the complete ZIP for Windows](https://github.com/Blex01000001/png-green-screen-tool/releases/latest)**,
+extract it and double-click a BAT file. There is nothing to install. When it is opened for the
+first time, and every time after that, the tool [updates itself](#updates) to the newest version,
+so it does not matter when the ZIP is older than the code here. The folder comes with a guide in
+English, [Guide.txt](Guide.txt), and in Chinese, [說明.txt](說明.txt).
+
+**Code > Download ZIP** on GitHub does not run by itself: this repository holds the code only,
+without Python and FFmpeg. See
+[Putting the Windows folder together](#putting-the-windows-folder-together) for what is missing.
 
 ## Language
 
@@ -26,6 +33,20 @@ Chinese on a Chinese one, English on all others. The list at the top right of th
 [PNG Video Editor](#combine-videobat) changes it. What is being edited stays, and the choice
 is remembered, also for `remove-green.bat`. Started by desk-pet, the tool uses the language
 of desk-pet.
+
+## Updates
+
+Both BAT files first look for a new version on GitHub and replace the code of the tool with
+that of the `main` branch. Git is not needed. Without a connection, the version that is there
+opens after a few seconds.
+
+- Characters, projects and the chosen language are never touched, and neither are Python and
+  FFmpeg. When a new version needs others, the tool stays as it is, keeps working and asks for
+  the complete ZIP.
+- While the tool is in use, also by desk-pet, it is not updated.
+- When something goes wrong halfway, the previous version is brought back.
+- Changes that you made to the code yourself are replaced. A folder with a `.git` folder
+  does not update itself.
 
 ## With desk-pet
 
@@ -127,6 +148,8 @@ was measured, where it is cut off. It does not notice flaws in the video itself.
 | `app/main.py` | Reads and writes videos, measures characters, talks to a person or a program |
 | `app/page.py` | Serves the page for joining folders, to this computer only, and makes its videos |
 | `app/page/` | The page itself |
+| `app/update.py` | Updates the tool from GitHub before it starts |
+| `app/lock.py` | Tells an update whether the tool is in use |
 | `app/texts.py`, `app/page/texts.js` | Everything that the tool and the page say, in both languages |
 | `interface.json` | Tells desk-pet how to start the tool and what this version can do |
 | `interface.md` | Describes how other programs run the tool |
@@ -144,6 +167,16 @@ This repository holds the code only. The folder that people download also has:
 | --- | --- |
 | `app/python/` | Python 3.13.17 (the `tools` folder of the NuGet package `python`), with NumPy 2.5.5, SciPy 1.18.1 and Pillow 13.0.0 in `Lib/site-packages` |
 | `app/ffmpeg.exe` | FFmpeg 9.0.2 from the PyPI package `imageio-ffmpeg` 0.8.2 (GPL v3 or later) |
+
+Whoever changes one of these for a new version of the code raises `runtime` in
+`interface.json` by one and writes the same number into `app/python/runtime.txt`, which is
+missing for number 1. Folders with a lower number then ask for the complete folder instead of
+updating.
+
+A folder for trying out a pull request has its number in `app/trial.json`, such as
+`{"pull": 12}`. It updates itself once that pull request is merged or closed.
+
+`python -m unittest discover test` tests the updates.
 
 To run the code with another Python, install the three packages and set
 `KEYER_FFMPEG` to the path of an FFmpeg with libvpx and libx264.

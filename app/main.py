@@ -20,6 +20,7 @@ import numpy as np
 from PIL import Image
 
 import keyer
+import lock
 from texts import LANGUAGES, say, use_chosen_language, use_language
 
 APP = Path(__file__).resolve().parent
@@ -704,6 +705,7 @@ def main():
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="replace")
+    lock.hold()
     use_chosen_language()
     try:
         code = run_for_program(sys.argv[1:]) if "--events" in sys.argv[1:2] else main()
