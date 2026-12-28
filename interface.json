@@ -6,5 +6,6 @@
   "frames": true,
   "patches": true,
   "spots": true,
-  "brush": true
+  "brush": true,
+  "languages": ["zh-Hant", "en"]
 }

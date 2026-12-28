@@ -32,9 +32,8 @@ import numpy as np
 from PIL import Image
 
 import keyer
-from main import (
-    QUIET, SAVE_FAILED, Problem, new_pool, read_color, read_look, read_patches, workers, writer,
-)
+from main import QUIET, Problem, new_pool, read_color, read_look, read_patches, workers, writer
+from texts import language, save_language, say, use_chosen_language, use_language
 
 PAGE = Path(__file__).resolve().parent / "page"
 FILES = {
@@ -45,7 +44,7 @@ FILES = {
         f"/{name}": (name, "text/javascript; charset=utf-8")
         for name in (
             "index.js", "folders.js", "look.js", "patches.js", "preview.js", "records.js", "server.js",
-            "sources.js", "timeline.js", "wheel.js",
+            "sources.js", "texts.js", "timeline.js", "wheel.js",
         )
     },
 }
@@ -58,7 +57,6 @@ RECORDS = Path(__file__).resolve().parent.parent / "records"
 PORTS = (47615, 38615, 28615, 18615)
 # The key of the record inside the comment of a video, where other programs may write as well.
 RECORD_KEY = "png-video-editor"
-NO_RECORD = "這支影片裡沒有編輯紀錄。只有用 PNG Video Editor 輸出，而且有存進紀錄的影片才能打開。"
 # Finished videos wait here for the browser to save them.
 FINISHED = Path(tempfile.gettempdir()) / "green-screen-tool"
 KEPT_SECONDS = 24 * 60 * 60
@@ -80,7 +78,7 @@ class Body:
 
     def read(self, size):
         if size > self.left:
-            raise Problem("網頁送來的資料不完整，請再試一次。")
+            raise Problem(say("incomplete"))
         data = self.stream.read(size)
         self.left -= len(data)
         if len(data) < size:
@@ -98,7 +96,7 @@ class Body:
             with Image.open(io.BytesIO(data), formats=["PNG"]) as picture:
                 return np.asarray(picture.convert("RGB"))
         except (OSError, ValueError, SyntaxError) as error:
-            raise Problem(f"讀不到圖片「{listed['name']}」，檔案可能壞掉了。") from error
+            raise Problem(say("picture_damaged", name=listed["name"])) from error
 
     def skip(self):
         """A browser shows an answer only after it has sent everything."""
@@ -125,9 +123,7 @@ def is_green(background, share):
 def green_of(frame, clip):
     background, share = keyer.background_of(frame)
     if not is_green(background, share):
-        raise Problem(
-            f"「{clip}」的背景不是單純的綠色，無法去背。請關閉去除綠幕，或換成綠幕圖片。"
-        )
+        raise Problem(say("folder_not_green", folder=clip))
     return background
 
 
@@ -167,7 +163,7 @@ def write_record(path, kind, record):
             stdin=subprocess.DEVNULL,
         )
         if done.returncode:
-            raise Problem(SAVE_FAILED)
+            raise Problem(say("save_failed"))
         partial.replace(path)
     finally:
         tags.unlink(missing_ok=True)
@@ -186,7 +182,7 @@ class Export:
 
     def run(self, body):
         if not self.busy.acquire(blocking=False):
-            raise Problem("另一部影片還在輸出，請等它完成。")
+            raise Problem(say("busy"))
         try:
             self.cancelled.clear()
             self.count = 0
@@ -206,10 +202,10 @@ class Export:
                 h, w = frame.shape[:2]
                 first = first or (w, h)
                 if (w, h) != first:
-                    raise Problem(
-                        f"圖片大小不一樣：「{clip['name']}」的「{listed['name']}」是 {w}x{h}，"
-                        f"第一張是 {first[0]}x{first[1]}。"
-                    )
+                    raise Problem(say(
+                        "other_size_in", folder=clip["name"], name=listed["name"], size=f"{w}x{h}",
+                        first_size=f"{first[0]}x{first[1]}",
+                    ))
                 if is_keyed and background is None:
                     background = green_of(frame, clip["name"])
                 elif patches and background is None:
@@ -243,7 +239,7 @@ class Export:
         try:
             FINISHED.mkdir(exist_ok=True)
         except OSError as error:
-            raise Problem(SAVE_FAILED) from error
+            raise Problem(say("save_failed")) from error
         result, partial = FINISHED / name, FINISHED / f"{name}.part"
         out, faint = None, []
         try:
@@ -254,20 +250,20 @@ class Export:
                 try:
                     out.stdin.write(picture.tobytes())
                 except OSError as error:
-                    raise Problem(SAVE_FAILED) from error
+                    raise Problem(say("save_failed")) from error
                 faint.append(share)
                 self.count += 1
             if out is None:
-                raise Problem("沒有選到圖片。")
+                raise Problem(say("no_pictures"))
             try:
                 out.stdin.close()
                 if out.wait():
-                    raise Problem(SAVE_FAILED)
+                    raise Problem(say("save_failed"))
                 if request.get("record"):
                     write_record(partial, kind, request["record"])
                 partial.replace(result)
             except OSError as error:
-                raise Problem(SAVE_FAILED) from error
+                raise Problem(say("save_failed")) from error
         finally:
             if out is not None and out.poll() is None:
                 out.kill()
@@ -275,7 +271,7 @@ class Export:
             partial.unlink(missing_ok=True)
         warnings = []
         if np.mean(faint) > 0.01:
-            warnings.append("畫面裡有偏綠的東西，那些地方可能變成半透明，請檢查一下。")
+            warnings.append(say("greenish_picture"))
         return {"url": f"/finished/{name}", "frames": self.count, "warnings": warnings}
 
 
@@ -348,7 +344,7 @@ def save_record(request):
         partial.write_text(json.dumps({**request, "saved": time.time()}, ensure_ascii=False), "utf-8")
         partial.replace(path)
     except OSError as error:
-        raise Problem("編輯紀錄存不進去。請確認磁碟還有空間，而且工具的資料夾可以寫入。") from error
+        raise Problem(say("record_not_saved")) from error
     return {}
 
 
@@ -356,14 +352,14 @@ def open_record(request):
     try:
         return {"record": json.loads(record_path(request).read_text("utf-8"))}
     except (OSError, ValueError) as error:
-        raise Problem("讀不到這份紀錄，檔案可能壞掉或被刪掉了。") from error
+        raise Problem(say("record_unreadable")) from error
 
 
 def delete_record(request):
     try:
         record_path(request).unlink(missing_ok=True)
     except OSError as error:
-        raise Problem("刪不掉這份紀錄，請再試一次。") from error
+        raise Problem(say("record_not_deleted")) from error
     return {}
 
 
@@ -423,7 +419,7 @@ def record_in(body):
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
     except OSError as error:
-        raise Problem("讀不到這支影片。請確認磁碟還有空間，再試一次。") from error
+        raise Problem(say("opened_video_unreadable")) from error
     finally:
         path.unlink(missing_ok=True)
     text = done.stdout.decode("utf-8", "replace")
@@ -433,7 +429,7 @@ def record_in(body):
         comment[RECORD_KEY]
         return {"record": checked_record(comment["record"])}
     except (Problem, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
-        raise Problem(NO_RECORD) from error
+        raise Problem(say("no_record")) from error
 
 
 def list_records(_):
@@ -456,7 +452,18 @@ def list_records(_):
     return {"records": sorted(found, key=lambda record: -record["saved"])}
 
 
-RECORD_WORK = {
+def change_language(request):
+    use_language(request["language"])
+    try:
+        save_language()
+    except OSError as error:
+        raise Problem(say("language_not_saved")) from error
+    return {}
+
+
+# What else the page can ask for with a line of JSON.
+WORK = {
+    "/language": change_language,
     "/records": list_records,
     "/records/save": save_record,
     "/records/open": open_record,
@@ -511,6 +518,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in FILES:
             name, kind = FILES[self.path]
             data = (PAGE / name).read_bytes().replace(b"{{token}}", self.server.token.encode())
+            data = data.replace(b"{{language}}", language().encode())
             return self._send(200, kind, data)
         if self.path.startswith("/finished/"):
             return self._finished(self.path.removeprefix("/finished/"))
@@ -557,8 +565,8 @@ class Handler(BaseHTTPRequestHandler):
                 value = self.server.export.run(body)
             elif self.path == "/records/read":
                 value = record_in(body)
-            elif self.path in RECORD_WORK:
-                value = RECORD_WORK[self.path](body.request())
+            elif self.path in WORK:
+                value = WORK[self.path](body.request())
             elif self.path == "/cancel":
                 self.server.export.cancelled.set()
                 value = {}
@@ -572,7 +580,7 @@ class Handler(BaseHTTPRequestHandler):
             raise
         except Exception:
             traceback.print_exc()
-            status, value = 500, {"problem": "工具出錯了。請把黑色視窗裡的文字截圖給 Claude。"}
+            status, value = 500, {"problem": say("crashed_on_page")}
         return status, "application/json", json.dumps(value).encode("ascii")
 
 
@@ -598,8 +606,7 @@ def new_server():
     else:
         server = Server(("127.0.0.1", 0), Handler)
     if was_open:
-        print("另一個 PNG Video Editor 還開著，所以這次的網址不一樣。")
-        print("打開以前的編輯紀錄時，可能要重新選資料夾。建議只留一個視窗。\n")
+        print(f"{say('already_open')}\n")
     return server
 
 
@@ -624,8 +631,8 @@ def main():
         server.token = secrets.token_hex(16)
         server.export = Export(pool, count * 2)
         address = f"http://127.0.0.1:{server.server_port}/"
-        print(f"網頁已經在瀏覽器打開。沒有出現的話，請自己打開這個網址：\n{address}\n")
-        print("使用時請不要關閉這個視窗。用完按右上角的 X 關掉就好。", flush=True)
+        print(f"{say('page_open', address=address)}\n")
+        print(say("keep_window"), flush=True)
         webbrowser.open(address)
         server.serve_forever()
 
@@ -634,11 +641,12 @@ if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="replace")
     signal.signal(signal.SIGINT, signal.default_int_handler)
+    use_chosen_language()
     try:
         main()
     except KeyboardInterrupt:
-        print("\n已結束。")
+        print(f"\n{say('ended')}")
     except Exception:
         traceback.print_exc()
-        print("\n工具出錯了。請把上面的文字截圖給 Claude。")
+        print(f"\n{say('crashed')}")
         sys.exit(1)

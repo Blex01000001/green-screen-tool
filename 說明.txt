@@ -2,6 +2,12 @@
 ================
 
 不用安裝任何東西。影片只在這台電腦上處理，不會上傳。
+English: see Guide.txt.
+
+語言
+- 一開始跟隨 Windows 的語言。要換的話，點兩下 combine-video.bat，在網頁右上角選
+  「繁體中文」或「English」。選好會記住，remove-green.bat 也會跟著換。
+- 和桌寵一起用時，跟隨桌寵的語言。
 
 和桌寵一起用（最簡單）
 1. 把整個資料夾解壓縮出來，例如放到 E:\Code\green-screen-tool。不要直接在 zip 裡執行。

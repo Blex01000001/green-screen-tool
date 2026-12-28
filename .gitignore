@@ -4,6 +4,8 @@ characters.json
 app/first-characters.json
 # So are the videos that they made on the page.
 records/
+# What was chosen on the page.
+settings.json
 # Downloaded parts of the Windows folder
 app/python/
 app/ffmpeg.exe

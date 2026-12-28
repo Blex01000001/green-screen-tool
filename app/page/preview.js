@@ -1,4 +1,5 @@
-import { SERVER_GONE, body, send } from './server.js';
+import { body, send } from './server.js';
+import { say } from './texts.js';
 
 /** The longer side of a picture while it plays, and how many are kept in memory. */
 const MAX_SIDE = 1024;
@@ -159,20 +160,20 @@ export class Preview {
     const isUnused = this.#unused !== null;
     // No picture of the video is in view while an unused one is.
     const index = isUnused ? -1 : this.#index;
-    find('play').textContent = this.#isPlaying ? '暫停' : '播放';
+    find('play').textContent = say(this.#isPlaying ? 'pause' : 'play');
     const frame = this.#current;
     find('stage').parentElement.classList.toggle('unused', isUnused);
     if (!isUnused) find('position').value = index + 1;
     // The number in the folder comes first, because that is what its first and last picture are.
     const number = frame && frame.clip.pictures.indexOf(frame.picture) + 1;
     find('position-text').textContent = frame
-      ? `${frame.clip.name}：第 ${number} / ${frame.clip.pictures.length} 張`
+      ? say('frameInFolder', frame.clip.name, number, frame.clip.pictures.length)
       : '';
     find('total-text').textContent = !frame
       ? ''
       : isUnused
-        ? '影片沒有用到這張'
-        : `全片第 ${index + 1} / ${this.#frames.length} 張`;
+        ? say('unusedFrame')
+        : say('frameInVideo', index + 1, this.#frames.length);
     find('stage').classList.toggle('playing', this.#isPlaying);
     this.#patches.showIndex(index);
     this.#onFrame(index, frame);
@@ -181,7 +182,7 @@ export class Preview {
       return;
     }
     const isResult = document.querySelector('[name="view"]:checked').value === 'result';
-    this.#describe(this.#isKeyed && isResult && !isUnused ? '（播放時顯示原圖，暫停時顯示去背結果）' : '');
+    this.#describe(this.#isKeyed && isResult && !isUnused ? say('playsOriginal') : '');
     const needsProgram = this.#isKeyed ? isResult : this.#patches.needsProgram(index);
     const isFinished = needsProgram && !this.#isPlaying && !isUnused;
     // The finished picture stays until the new one is there. Otherwise it would flash.
@@ -230,7 +231,7 @@ export class Preview {
     this.#request = new AbortController();
     const { signal } = this.#request;
     const isKeyed = this.#isKeyed;
-    this.#describe(isKeyed ? '去背中…' : '清除中…');
+    this.#describe(say(isKeyed ? 'keying' : 'clearing'));
     try {
       const pictures = [frame.first, frame.picture];
       const request = {
@@ -245,7 +246,7 @@ export class Preview {
         const { problem } = await response.json();
         if (signal.aborted) return;
         this.#showPlain(frame);
-        this.#describe(problem ?? SERVER_GONE, true);
+        this.#describe(problem ?? say('serverGone'), true);
         return;
       }
       const image = await createImageBitmap(await response.blob());
@@ -255,14 +256,14 @@ export class Preview {
         this.#patches.setResult(isKeyed);
         this.#patches.showChanges();
         this.#draw(frame, image);
-        this.#describe(isKeyed ? '去背結果' : '清除結果');
+        this.#describe(say(isKeyed ? 'result' : 'cleared'));
       }
       image.close();
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
       this.#showPlain(frame);
-      this.#describe(SERVER_GONE, true);
+      this.#describe(say('serverGone'), true);
     }
   }
 

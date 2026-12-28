@@ -735,8 +735,20 @@ dialog::backdrop {
   color: var(--muted);
 }
 
+.end {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
 #summary {
   text-align: right;
+}
+
+/* Some words are only needed in one of the languages. */
+[data-text]:empty {
+  display: none;
 }
 
 #tabs {
@@ -794,12 +806,17 @@ dialog::backdrop {
   --lane: 24px;
   display: grid;
   grid-area: timeline;
+  /* wide enough for the names of the tabs */
   grid-template-columns: 60px minmax(0, 1fr);
   max-height: 220px;
   padding: 0 16px 10px;
   border-top: 1px solid var(--line);
   background: var(--surface);
   overflow-y: auto;
+}
+
+:root:lang(en) #timeline {
+  grid-template-columns: 80px minmax(0, 1fr);
 }
 
 .ruler {
@@ -990,7 +1007,8 @@ dialog::backdrop {
     padding: 0 4px;
   }
 
-  #summary {
-    text-align: left;
+  .end {
+    justify-content: space-between;
+    padding: 8px 0;
   }
 }

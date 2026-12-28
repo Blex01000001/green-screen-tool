@@ -1,0 +1,100 @@
+﻿Green screen tool
+=================
+
+There is nothing to install. Videos are processed on this computer only and never uploaded.
+中文說明請看「說明.txt」。
+
+Language
+- At first, the tool uses the language of Windows. To change it, double-click
+  combine-video.bat and choose "繁體中文" or "English" at the top right of the page.
+  The choice is remembered, also for remove-green.bat.
+- Used with desk-pet, the tool follows the language of desk-pet.
+
+With desk-pet (the easiest way)
+1. Extract the whole folder, for example to E:\Code\green-screen-tool. Do not run it inside
+   the zip.
+2. Right-click the pet and choose "New character...", or "Add action..." with a green-screen
+   MP4. "Add action..." also takes green-screen PNG files: choose any one in the folder, then
+   the first and the last picture.
+   The first time, you are asked for this folder. You can change it later in the settings,
+   under "Background removal".
+   You see the result before the background is removed. You can change the backdrop, zoom in
+   and adjust settings such as "Shrink edge", for all frames or only for some.
+   "Patches" covers unwanted things at a fixed place with green, so they disappear as well.
+   "Clear spot" clears a small white spot between an arm and the body with one click, also in
+   the frames around it. Where a click does not catch it, paint over it with "Brush", frame by
+   frame, and use "Restore brush" where you painted too far.
+
+PNG Video Editor (joins folders of PNG files into one video, without desk-pet)
+1. Double-click combine-video.bat. The page "PNG Video Editor" opens in your browser. Keep the
+   black window open until you are done.
+2. There are four tabs at the top. Only "Combine" and "Export" are always needed.
+   Combine:    Drop one or more folders of PNG files on the page, or press "Add folders...".
+               For each folder, choose the first and the last frame, and whether to use only
+               one of every few. The easiest way is to drag the slider of the folder and press
+               "Start here" or "End here". The mouse wheel moves the slider by one frame, and
+               the timeline as well.
+   Patches:    To cover something at a fixed place, press "+ Rectangle" or "+ Ellipse" and drag
+               over it. This also works without removing the background. The original pictures
+               are not changed.
+   Background: Switch "Remove green screen" on to get a WebM with a transparent background.
+               While it is off, the pictures are joined as they are into an MP4. The page tells
+               you when it finds a green screen, but never switches it on by itself.
+               Click a small spot that is left with "Clear spot" to clear it, also in the
+               frames around it. Paint over the rest with "Brush", frame by frame, and use
+               "Restore brush" where you painted too far. Drag with the middle mouse button to
+               move an enlarged picture.
+               While "Remove green screen" is off, these places get the color of the background.
+   Export:     Choose the frames per second and a file name, then press "Export video". The
+               video is saved in the download folder of the browser.
+3. The timeline at the bottom shows the whole video. Click it to go to a frame, and drag a
+   folder to change the order. Space plays and pauses. The mouse wheel over the preview zooms,
+   and dragging moves the picture.
+4. Everything is saved automatically. "Projects..." opens an earlier video again.
+   The exported video holds its project as well: drop it on the page to go on editing. The
+   project has the names of the folders and pictures in it. If others should not see them,
+   switch "Save the project in the video" off under "Export".
+   Projects are in the folder "records" of the tool. The pictures are not copied, so keep their
+   folders. The browser asks whether the page may read them. If they cannot be found, drop the
+   folders on the page again.
+   Chrome and Edge work best. In other browsers, you have to choose the folders each time.
+- All pictures have to be the same size. When the width or the height is odd, the last row of
+  pixels is left out.
+
+Updating the tool
+- Extract the new version over the old folder. The characters that you added are kept.
+
+On its own
+1. Extract the whole folder, for example to E:\Code\green-screen-tool. Do not run it inside
+   the zip.
+2. Drop green-screen videos on remove-green.bat. You can drop several at once, but they have to
+   show the same character.
+3. Type the number of the character, then by how many pixels the edge should shrink, or just
+   press Enter, and wait until it is done. Other settings and a preview are only in desk-pet.
+4. The result is beside the original video with -transparent in its name, so walk.mp4 becomes
+   walk-transparent.webm. The original is not changed.
+
+If Windows says "Windows protected your PC" the first time, press "More info", then
+"Run anyway".
+
+New characters
+- Choose 0 and type a name. The first video should show the character standing still. The tool
+  takes the size and the place of the feet from it and remembers them.
+- Choose the same character for all its later videos, so that all actions have the same size.
+- What is remembered is in characters.json, which appears after the first new character. To
+  delete a character, delete its line with Notepad, and check that there is no comma after the
+  last one.
+
+What the videos need
+- A pure green background. Do not remove it before, and do not use a gray one.
+- The same aspect ratio as the first video of the character.
+- The empty space around the character is cut off. The longer side is at most 1024 pixels.
+  Larger originals give a sharper result, but small videos are not enlarged.
+- No bright green on the character, because it would turn transparent.
+
+Look at the result
+The tool does not notice flaws in the picture itself, such as a small white spot between an arm
+and the body. Use "Clear spot" in desk-pet or in the PNG Video Editor for them.
+
+Included programs
+Python (PSF license), NumPy and SciPy (BSD), Pillow (MIT-CMU), FFmpeg (GPL version 3).

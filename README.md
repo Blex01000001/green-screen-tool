@@ -11,18 +11,26 @@ There are three ways to use it:
 | | Takes | Makes | Settings |
 | --- | --- | --- | --- |
 | [desk-pet](#with-desk-pet) | A green-screen MP4 or folders of green-screen PNG files | A character or one of its actions | All, also for single frames, with a preview |
-| [`remove-green.bat`](#remove-greenbat) | Green-screen videos | A transparent WebM for each | **邊緣內縮** only |
+| [`remove-green.bat`](#remove-greenbat) | Green-screen videos | A transparent WebM for each | **Shrink edge** only |
 | [`combine-video.bat`](#combine-videobat) | Folders of PNG files | One MP4 or transparent WebM | All, the same for every picture, with a preview |
 
 This repository holds the code only. See
 [Putting the Windows folder together](#putting-the-windows-folder-together) for what
-else it needs to run. [說明.txt](說明.txt) is the guide in Chinese that comes with the
-finished folder.
+else it needs to run. The finished folder comes with a guide in English,
+[Guide.txt](Guide.txt), and in Chinese, [說明.txt](說明.txt).
+
+## Language
+
+The tool speaks English and Traditional Chinese. It starts with the language of Windows:
+Chinese on a Chinese one, English on all others. The list at the top right of the
+[PNG Video Editor](#combine-videobat) changes it. What is being edited stays, and the choice
+is remembered, also for `remove-green.bat`. Started by desk-pet, the tool uses the language
+of desk-pet.
 
 ## With desk-pet
 
 [desk-pet](https://github.com/Blex01000001/desk-pet) runs the tool in the background
-for **新增角色…** and **新增動作…**, and asks for the folder of the tool the first time.
+for **New character…** and **Add action…**, and asks for the folder of the tool the first time.
 Its README describes the steps. Other programs can run the tool the same way: see
 [interface.md](interface.md).
 
@@ -47,37 +55,37 @@ The page is laid out like a video editor: tabs at the top, the settings of the o
 on the right, the preview beside them and a timeline below. Only the first and the last
 tab are always needed.
 
-1. **組合影片**: drop one or more folders on the page, or press **加入資料夾…**. Folders
+1. **Combine**: drop one or more folders on the page, or press **Add folders…**. Folders
    inside them are added as well. The pictures are sorted by the numbers in their names.
    For each folder, choose the first and the last picture and whether to use every
    picture or only one of every few. The slider of a folder goes through all its own
-   pictures, and **從這張開始** and **到這張結束** take the one in view as the first or the
+   pictures, and **Start here** and **End here** take the one in view as the first or the
    last (or press I and O).
-2. **修補**: cover unwanted things at a fixed place with a rectangle or an ellipse, in all
+2. **Patches**: cover unwanted things at a fixed place with a rectangle or an ellipse, in all
    pictures or in some.
-3. **去背**: remove the green screen. **點選清除** clears a small spot that it left, such as a
+3. **Background**: remove the green screen. **Clear spot** clears a small spot that it left, such as a
    white speck between an arm and the body: click it once, and it is found in the pictures
-   around it, also when it moves. **筆刷** paints over what a click does not catch, in the
-   picture in view only, and **復原筆刷** brings back what was painted by mistake. While the
+   around it, also when it moves. **Brush** paints over what a click does not catch, in the
+   picture in view only, and **Restore brush** brings back what was painted by mistake. While the
    green screen is kept, these places get the color of the background instead.
-4. **輸出**: set the pictures per second, 24 unless you change it, and a file name. Press
-   **輸出影片**. The browser saves the video in its download folder.
+4. **Export**: set the pictures per second, 24 unless you change it, and a file name. Press
+   **Export video**. The browser saves the video in its download folder.
 
 The timeline shows the folders and the covered areas. Click it to go to a picture, and
 drag a folder to change the order. The mouse wheel moves the sliders and the timeline by
 one picture. Space plays and stops. Over the preview, the wheel makes the picture larger
 and dragging moves it. While a brush is in use, the middle mouse button does.
 
-Everything is saved while you work, in the folder `records` of the tool. **編輯紀錄…**
+Everything is saved while you work, in the folder `records` of the tool. **Projects…**
 opens an earlier video again. The pictures are not copied, so keep their folders. Chrome
 and Edge ask whether the page may read them again. When they cannot be found, or in
 another browser, drop the folders on the page once more.
 
-The finished video holds its record as well: drop it on the page to go on editing. The
-record has the settings and the names of the folders and pictures, but no pictures.
-Switch **把編輯紀錄存進影片** off when others should not see the names.
+The finished video holds its project as well: drop it on the page to go on editing. The
+project has the settings and the names of the folders and pictures, but no pictures.
+Switch **Save the project in the video** off when others should not see the names.
 
-**去除綠幕** is off at first, and the pictures are joined as they are into an MP4. Switch
+**Remove green screen** is off at first, and the pictures are joined as they are into an MP4. Switch
 it on to get a transparent WebM instead. The page says when it finds a green screen,
 but never turns the switch itself. While it is on, every folder needs a green
 background, and the preview shows the result whenever it is not playing, on a color of
@@ -90,11 +98,11 @@ is odd, the last column or row of pixels is left out.
 
 | Setting | What it does | Range | Usual |
 | --- | --- | --- | --- |
-| **邊緣內縮** | Moves the outline inwards, which removes a rim of leftover pixels. Too much eats thin hair | 0 to 10 pixels | 0 |
-| **邊緣柔化** | Blurs the outline, which hides jagged edges | 0 to 5 pixels | 0 |
-| **清除殘留** | Clears faint spots and haze of the background | 0 to 45% | 10% |
-| **補實角色** | Fills parts of the character that turned see-through | 0 to 30% | 5% |
-| **去綠邊範圍** | How deep below the outline green is taken out of the colors | 0 to 8 pixels | 4.5 |
+| **Shrink edge** | Moves the outline inwards, which removes a rim of leftover pixels. Too much eats thin hair | 0 to 10 pixels | 0 |
+| **Soften edge** | Blurs the outline, which hides jagged edges | 0 to 5 pixels | 0 |
+| **Clear leftovers** | Clears faint spots and haze of the background | 0 to 45% | 10% |
+| **Fill character** | Fills parts of the character that turned see-through | 0 to 30% | 5% |
+| **Green edge depth** | How deep below the outline green is taken out of the colors | 0 to 8 pixels | 4.5 |
 | Watermarks | Clears the top left and bottom right corners, where video generators put their mark, but keeps the character | on or off | on; off on the page |
 
 Only desk-pet can give single frames settings of their own.
@@ -119,12 +127,14 @@ was measured, where it is cut off. It does not notice flaws in the video itself.
 | `app/main.py` | Reads and writes videos, measures characters, talks to a person or a program |
 | `app/page.py` | Serves the page for joining folders, to this computer only, and makes its videos |
 | `app/page/` | The page itself |
+| `app/texts.py`, `app/page/texts.js` | Everything that the tool and the page say, in both languages |
 | `interface.json` | Tells desk-pet how to start the tool and what this version can do |
 | `interface.md` | Describes how other programs run the tool |
 | `remove-green.bat`, `combine-video.bat` | Start `app/main.py` and `app/page.py` |
 
 What was measured is kept in `characters.json`, which is made at the first new
-character, and the videos of the page in `records/`. Neither is part of this repository.
+character, the projects of the page in `records/`, and the chosen language in
+`settings.json`. None of them is part of this repository.
 
 ## Putting the Windows folder together
 

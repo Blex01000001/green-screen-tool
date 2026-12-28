@@ -1,3 +1,5 @@
+import { say } from './texts.js';
+
 /** In pixels of the screen. Anything smaller was a click. */
 const MIN_DRAG = 5;
 /** Seconds between two marks, and how far apart they have to be on the screen. */
@@ -102,7 +104,7 @@ export class Timeline {
         STEPS.find((seconds) => (seconds / total) * width >= MIN_MARK) ?? Math.ceil(total);
       for (let at = 0; at < total; at += step) {
         const mark = document.createElement('span');
-        mark.textContent = `${at} 秒`;
+        mark.textContent = say('seconds', at);
         mark.style.left = `${(at / total) * 100}%`;
         // no room for the text at the end
         if (((total - at) / total) * width < MIN_MARK / 1.5) mark.textContent = '';
@@ -115,7 +117,7 @@ export class Timeline {
   #newBlock({ clip, first, start, count }) {
     const element = document.createElement('div');
     element.className = 'block';
-    element.title = `${clip.name}（${count} 張）`;
+    element.title = say('folderWithFrames', clip.name, count);
     element.style.left = this.#percent(start);
     element.style.width = this.#percent(count);
     const name = document.createElement('span');

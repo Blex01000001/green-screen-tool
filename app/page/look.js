@@ -1,10 +1,12 @@
+import { say } from './texts.js';
+
 // The names, limits and usual values are those of keyer.py.
 const RANGES = [
-  ['shrink', '邊緣內縮', '像素', 10, 0.5, 0, '輪廓殘留一圈雜邊時調高。太高會吃掉細的頭髮。'],
-  ['feather', '邊緣柔化', '像素', 5, 0.5, 0, '讓輪廓變模糊，減少鋸齒。'],
-  ['clear', '清除殘留', '%', 45, 1, 10, '背景還有淡淡的髒點或薄霧時調高。'],
-  ['solid', '補實角色', '%', 30, 1, 5, '角色身上變成半透明時調高。'],
-  ['despill', '去綠邊範圍', '像素', 8, 0.5, 4.5, '輪廓內側泛綠時調高，邊緣顏色不對時調低。'],
+  { key: 'shrink', unit: 'pixels', max: 10, step: 0.5, usual: 0 },
+  { key: 'feather', unit: 'pixels', max: 5, step: 0.5, usual: 0 },
+  { key: 'clear', unit: 'percent', max: 45, step: 1, usual: 10 },
+  { key: 'solid', unit: 'percent', max: 30, step: 1, usual: 5 },
+  { key: 'despill', unit: 'pixels', max: 8, step: 0.5, usual: 4.5 },
 ];
 
 /** The settings for cutting out, which apply to all pictures. */
@@ -13,14 +15,16 @@ export class LookSettings {
   #watermarks = document.getElementById('watermarks');
 
   constructor(onChange) {
-    for (const [key, title, unit, max, step, usual, hint] of RANGES) {
+    for (const { key, unit, max, step, usual } of RANGES) {
       const input = document.createElement('input');
       Object.assign(input, { type: 'range', min: 0, max, step, value: usual });
       input.defaultValue = String(usual);
+      const title = document.createElement('span');
+      title.dataset.text = key;
       const value = document.createElement('span');
-      const show = () => (value.textContent = `${input.value} ${unit}`);
+      const show = () => (value.textContent = `${input.value} ${say(unit)}`);
       const note = document.createElement('small');
-      note.textContent = hint;
+      note.dataset.text = `${key}Hint`;
       const label = document.createElement('label');
       label.append(title, value, input, note);
       document.getElementById('ranges').append(label);
@@ -40,6 +44,11 @@ export class LookSettings {
       this.#watermarks.checked = false;
       onChange();
     });
+  }
+
+  /** Has to be called when the page has another language, after its own texts. */
+  translate() {
+    for (const { show } of this.#inputs.values()) show();
   }
 
   /** Shows other settings, without calling `onChange`. */

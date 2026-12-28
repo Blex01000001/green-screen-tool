@@ -452,10 +452,10 @@ def sides(a, crop, shape):
     return tuple(
         name
         for name, line in (
-            ("左", solid[:, 0]),
-            ("右", solid[:, -1]),
-            ("上", solid[0]),
-            ("下", solid[-1]),
+            ("left", solid[:, 0]),
+            ("right", solid[:, -1]),
+            ("top", solid[0]),
+            ("bottom", solid[-1]),
         )
         if line.sum() >= 3
     )
