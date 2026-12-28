@@ -207,6 +207,39 @@ TEXTS = {
         "top right.",
     ),
     "ended": ("已結束。", "Ended."),
+    # updating
+    "update_checking": ("檢查更新中…", "Looking for an update…"),
+    "updated": ("已更新到最新版。", "Updated to the newest version."),
+    "update_none": ("已經是最新版。", "This is the newest version."),
+    "update_offline": (
+        "無法連線到 GitHub，這次先開啟目前的版本。",
+        "GitHub cannot be reached. The version that is here opens this time.",
+    ),
+    "update_in_use": (
+        "工具還在使用中，這次不更新。全部關掉後再打開就會更新。",
+        "The tool is still in use, so it is not updated this time. Close it everywhere and open it "
+        "again to update.",
+    ),
+    "update_trial": (
+        "這是試用版，對應的 PR 合併或關閉後才會自動更新。",
+        "This is a trial version. It updates itself once its pull request is merged or closed.",
+    ),
+    "update_needs_all": (
+        "新版需要更新附帶的 Python 或 FFmpeg，不能自動更新，請重新下載完整的 zip：\n"
+        "https://github.com/Blex01000001/green-screen-tool/releases/latest\n"
+        "這次先開啟目前的版本。",
+        "The new version needs another Python or FFmpeg, so download the complete zip again:\n"
+        "https://github.com/Blex01000001/green-screen-tool/releases/latest\n"
+        "The version that is here opens this time.",
+    ),
+    "update_git": (
+        "這個資料夾是用 Git 下載的，不會自動更新，請用 git pull。",
+        "This folder was made with Git, so it does not update itself. Use git pull.",
+    ),
+    "update_failed": (
+        "更新失敗，這次先開啟目前的版本。",
+        "The update failed. The version that is here opens this time.",
+    ),
 }
 
 _language = LANGUAGES[0]

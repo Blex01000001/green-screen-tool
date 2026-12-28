@@ -1,6 +1,8 @@
 {
   "interface": 1,
   "command": ["app/python/python.exe", "-I", "app/main.py"],
+  "update": ["app/python/python.exe", "-I", "app/update.py", "--events"],
+  "runtime": 1,
   "pictures": true,
   "adjust": true,
   "frames": true,

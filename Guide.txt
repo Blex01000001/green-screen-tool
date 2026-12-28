@@ -62,7 +62,16 @@ PNG Video Editor (joins folders of PNG files into one video, without desk-pet)
   pixels is left out.
 
 Updating the tool
-- Extract the new version over the old folder. The characters that you added are kept.
+- The tool updates itself: when you double-click combine-video.bat or drop videos on
+  remove-green.bat, it first replaces itself with the newest version from GitHub, also when you
+  open a downloaded ZIP for the first time. Without a connection, the version that is here opens.
+- Characters, projects and the chosen language are kept. Program files that you changed yourself
+  are replaced.
+- While the tool is still in use, it is not updated. Close it everywhere and open it again.
+- A few new versions need another Python or FFmpeg. The tool then asks you to download the
+  complete ZIP again. Extract it over the old folder. Until then, the version that is here
+  keeps working. Download:
+  https://github.com/Blex01000001/green-screen-tool/releases/latest
 
 On its own
 1. Extract the whole folder, for example to E:\Code\green-screen-tool. Do not run it inside

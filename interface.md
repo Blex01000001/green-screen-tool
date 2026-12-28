@@ -22,6 +22,16 @@ background, in the order they are shown:
 `rate` is a whole number of pictures per second. `"pictures": true` in
 `interface.json` tells that this version of the tool can do that.
 
+## Updating
+
+`"update"` in `interface.json` is the command that updates the tool from GitHub. It writes one
+line, such as `{"event": "updated"}`, and ends after some seconds at most, also without a
+connection. The other events are `none`, `offline`, `in-use`, `trial`, `needs-all`, `git` and
+`failed`, and the tool can be used after each of them. Do not start the tool before the command
+has ended, and read `interface.json` again afterwards.
+
+## What the program tells
+
 The program writes one JSON object per line to stdout, in ASCII:
 
 | event | fields |

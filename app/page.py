@@ -32,6 +32,7 @@ import numpy as np
 from PIL import Image
 
 import keyer
+import lock
 from main import QUIET, Problem, new_pool, read_color, read_look, read_patches, workers, writer
 from texts import language, save_language, say, use_chosen_language, use_language
 
@@ -641,6 +642,7 @@ if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="replace")
     signal.signal(signal.SIGINT, signal.default_int_handler)
+    lock.hold()
     use_chosen_language()
     try:
         main()
