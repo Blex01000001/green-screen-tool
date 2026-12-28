@@ -29,6 +29,15 @@ const MODES = {
   'pick-color': 'pick',
 };
 const BRUSHES = ['brush', 'eraser'];
+/** In pixels of the screen. The ring of a smaller brush is hard to see, so the cursor stays. */
+const MIN_RING = 8;
+/**
+ * What the slider of the brush goes through, in percent of the width of the picture. The first
+ * one is a single pixel in most pictures, and small ones are close to each other.
+ */
+const BRUSH_SIZES = [
+  0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10,
+];
 /** The ones that are about leftovers, which are easier to see without the background. */
 const LEFTOVER_MODES = ['spot', 'more', ...BRUSHES];
 /** The elements for each kind of patch. */
@@ -667,7 +676,7 @@ export class Patches {
   /** The tools that depend on the picture in view. */
   #renderFrameTools() {
     const patch = this.#selected;
-    find('brush-size-text').textContent = `${find('brush-size').valueAsNumber}%`;
+    find('brush-size-text').textContent = `${BRUSH_SIZES[find('brush-size').valueAsNumber]}%`;
     find('brush-undo').disabled = patch?.shape !== 'brush' || !this.#isUsed(patch, this.#index);
     if (patch?.shape !== 'spot') return;
     const isHere = this.#isUsed(patch, this.#index);
@@ -696,10 +705,11 @@ export class Patches {
     const { width, height } = this.#canvas;
     this.#overlay.setAttribute('viewBox', `0 0 ${width} ${height}`);
     this.#overlay.classList.toggle('aiming', this.#mode !== null);
-    this.#overlay.classList.toggle('painting', this.#isPainting);
     this.#overlay.classList.toggle('passive', this.#isResult && this.#mode === null);
     const selected = this.#selected;
     const scale = this.#canvas.clientWidth / width || 1;
+    const hasRing = this.#isPainting && this.#brushSize * width * scale >= MIN_RING;
+    this.#overlay.classList.toggle('painting', hasRing);
     this.#overlay.replaceChildren();
     this.#patches.forEach((patch, index) => {
       const isUsed = this.#isUsed(patch, this.#index);
@@ -791,7 +801,7 @@ export class Patches {
   }
 
   get #brushSize() {
-    return find('brush-size').valueAsNumber / 100;
+    return BRUSH_SIZES[find('brush-size').valueAsNumber] / 100;
   }
 
   #lineOf({ size, points }) {
