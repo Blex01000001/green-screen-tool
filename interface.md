@@ -10,6 +10,9 @@ the command, relative to that folder. Add these arguments:
   - `--measure=FILE` measures this video instead of VIDEO.
   - `--replace` allows a NAME that is known already.
 - `--adjust` waits for settings before converting. See below.
+- `--language` is the language of every `text` for the person: `zh-Hant`, which is the usual
+  one, or `en`. `"languages"` in `interface.json` lists them, and a version without that list
+  does not take this option.
 
 In place of a video, a `.json` file (UTF-8) can name PNG files with a green
 background, in the order they are shown:

@@ -1,3 +1,5 @@
+import { say } from './texts.js';
+
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const byNumber = new Intl.Collator('en', { numeric: true });
 
@@ -23,7 +25,7 @@ function grouped(found) {
     .flatMap(([root, inside]) => [...inside].map(([path, files]) => ({ root, path, files })))
     .sort((a, b) => byNumber.compare(a.path, b.path))
     .map(({ root, path, files }) => ({
-      name: path.split('/').at(-1) || '圖片',
+      name: path.split('/').at(-1) || say('unnamedFolder'),
       files,
       source: root && { root, path: path.split('/').slice(1) },
     }));

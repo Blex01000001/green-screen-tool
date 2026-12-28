@@ -3,7 +3,8 @@ import { Patches } from './patches.js';
 import { Preview } from './preview.js';
 import { LookSettings } from './look.js';
 import { Records } from './records.js';
-import { SERVER_GONE, body, send } from './server.js';
+import { body, send } from './server.js';
+import { fillTexts, say } from './texts.js';
 import { Timeline } from './timeline.js';
 import { moveWithWheel } from './wheel.js';
 
@@ -70,32 +71,53 @@ function chosen({ pictures, first, last, every }) {
     .filter((_, index) => index % every.valueAsNumber === 0);
 }
 
-function numberInput(value, max, label) {
+function numberInput(value, max) {
   const input = document.createElement('input');
   Object.assign(input, { type: 'number', min: 1, max, step: 1, required: true, value });
-  input.setAttribute('aria-label', label);
   return input;
 }
 
-function button(text, title, onClick) {
+/** `title` names a text. */
+function button(symbol, title, onClick) {
   const element = document.createElement('button');
-  Object.assign(element, { type: 'button', textContent: text, title });
-  element.setAttribute('aria-label', title);
+  Object.assign(element, { type: 'button', textContent: symbol });
+  Object.assign(element.dataset, { title, label: title });
   element.addEventListener('click', onClick);
+  return element;
+}
+
+/** An element that shows the text with this name. */
+function textOf(kind, name) {
+  const element = document.createElement(kind);
+  element.dataset.text = name;
   return element;
 }
 
 function labelled(before, input, after) {
   const label = document.createElement('label');
-  label.append(`${before} `, input, ` ${after}`);
+  label.append(textOf('span', before), ' ', input, ' ', textOf('span', after));
   return label;
+}
+
+/** The texts of a folder with its name or a number in them. */
+function translateClip(clip) {
+  fillTexts(clip.row);
+  for (const [key, name] of Object.entries({
+    first: 'firstOf',
+    last: 'lastOf',
+    every: 'everyOf',
+    slider: 'sliderOf',
+  })) {
+    clip[key].setAttribute('aria-label', say(name, clip.name));
+  }
+  showInFolder(clip, clip.slider.valueAsNumber);
 }
 
 /** Moves the slider of a folder, which counts all its pictures, also those that are not used. */
 function showInFolder(clip, number) {
   clip.slider.value = number;
-  clip.startHere.title = `把第 ${number} 張設成開頭（快速鍵 I）`;
-  clip.endHere.title = `把第 ${number} 張設成結尾（快速鍵 O）`;
+  clip.startHere.title = say('startHereHint', number);
+  clip.endHere.title = say('endHereHint', number);
 }
 
 /** Makes the picture at the slider the first or the last one. */
@@ -117,9 +139,9 @@ function addClip({ name, pictures, source }, id = crypto.randomUUID()) {
     source,
     name,
     pictures,
-    first: numberInput(1, count, `${name}：從第幾張`),
-    last: numberInput(count, count, `${name}：到第幾張`),
-    every: numberInput(1, count, `${name}：每幾張取一張`),
+    first: numberInput(1, count),
+    last: numberInput(count, count),
+    every: numberInput(1, count),
     slider: document.createElement('input'),
     row: document.createElement('li'),
     note: document.createElement('p'),
@@ -127,19 +149,18 @@ function addClip({ name, pictures, source }, id = crypto.randomUUID()) {
   const title = document.createElement('strong');
   title.textContent = name;
   title.title = name;
-  clip.up = button('↑', '往前移', () => move(clip, -1));
-  clip.down = button('↓', '往後移', () => move(clip, 1));
+  clip.up = button('↑', 'moveEarlier', () => move(clip, -1));
+  clip.down = button('↓', 'moveLater', () => move(clip, 1));
   const header = document.createElement('header');
-  header.append(title, clip.up, clip.down, button('✕', '移除', () => remove(clip)));
+  header.append(title, clip.up, clip.down, button('✕', 'remove', () => remove(clip)));
   const range = document.createElement('div');
   range.className = 'range';
   range.append(
-    labelled('從第', clip.first, '張'),
-    labelled('到第', clip.last, '張'),
-    labelled('每', clip.every, '張取 1 張'),
+    labelled('firstBefore', clip.first, 'numberAfter'),
+    labelled('lastBefore', clip.last, 'numberAfter'),
+    labelled('everyBefore', clip.every, 'everyAfter'),
   );
   Object.assign(clip.slider, { type: 'range', min: 1, max: count, value: 1 });
-  clip.slider.setAttribute('aria-label', `${name}：看第幾張`);
   clip.slider.addEventListener('input', () =>
     preview.hold(clip, pictures[clip.slider.valueAsNumber - 1]),
   );
@@ -149,8 +170,11 @@ function addClip({ name, pictures, source }, id = crypto.randomUUID()) {
   look.className = 'look';
   look.append(clip.used, clip.slider);
   moveWithWheel(look, clip.slider);
-  clip.startHere = button('從這張開始', '', () => cutHere(clip, 0));
-  clip.endHere = button('到這張結束', '', () => cutHere(clip, -1));
+  clip.startHere = textOf('button', 'startHere');
+  clip.endHere = textOf('button', 'endHere');
+  for (const element of [clip.startHere, clip.endHere]) element.type = 'button';
+  clip.startHere.addEventListener('click', () => cutHere(clip, 0));
+  clip.endHere.addEventListener('click', () => cutHere(clip, -1));
   const cuts = document.createElement('div');
   cuts.className = 'cuts';
   cuts.append(clip.startHere, clip.endHere);
@@ -160,6 +184,7 @@ function addClip({ name, pictures, source }, id = crypto.randomUUID()) {
   clip.first.addEventListener('input', () => update(clip, 0));
   clip.last.addEventListener('input', () => update(clip, -1));
   clip.every.addEventListener('input', () => update());
+  translateClip(clip);
   clips.push(clip);
   find('clips').append(clip.row);
   return clip;
@@ -196,18 +221,18 @@ async function addFolders(reading) {
   try {
     const folders = await reading;
     if (folders === null) return;
-    if (folders.length === 0) problems.push('這裡面沒有 PNG 圖片。');
+    if (folders.length === 0) problems.push(say('noPictures'));
     for (const folder of folders) {
       try {
         addClip(await readClip(folder));
       } catch (error) {
         console.error(error);
-        problems.push(`「${folder.name}」裡有讀不到的 PNG，沒有加入。`);
+        problems.push(say('damagedFolder', folder.name));
       }
     }
   } catch (error) {
     console.error(error);
-    problems.push('讀不到這個資料夾，請再試一次。');
+    problems.push(say('folderUnreadable'));
   }
   find('add-problem').textContent = problems.join('');
   update();
@@ -226,11 +251,11 @@ function update(clip, end) {
     const other = pictures?.find((picture) => sizeOf(picture) !== sizeOf(wanted));
     const total = each.pictures.length;
     if (!pictures) {
-      each.note.textContent = `數字要在 1 到 ${total} 之間，開頭不能在結尾之後。`;
+      each.note.textContent = say('badNumbers', total);
     } else if (other) {
-      each.note.textContent = `圖片大小是 ${sizeOf(other)}，和第一張的 ${sizeOf(wanted)} 不同，不能接在一起。`;
+      each.note.textContent = say('otherSize', sizeOf(other), sizeOf(wanted));
     } else {
-      each.note.textContent = `共 ${total} 張，用 ${pictures.length} 張，${sizeOf(pictures[0])}`;
+      each.note.textContent = say('usedOf', total, pictures.length, sizeOf(pictures[0]));
     }
     const isWrong = !pictures || other !== undefined;
     each.note.classList.toggle('problem', isWrong);
@@ -247,16 +272,14 @@ function update(clip, end) {
     (pictures ?? []).map((picture) => ({ clip: each, picture, first: pictures[0] })),
   );
   hasRate = rate !== null;
-  const seconds = hasRate ? `，長 ${(frames.length / rate).toFixed(1)} 秒` : '';
-  find('summary').textContent = clips.length > 0 ? `共 ${frames.length} 張${seconds}` : '';
+  const seconds = hasRate ? (frames.length / rate).toFixed(1) : null;
+  find('summary').textContent = clips.length > 0 ? say('summary', frames.length, seconds) : '';
   find('save').hidden = true;
   find('look').hidden = !isKeyed();
   find('backdrops').hidden = !isKeyed();
   find('views').hidden = !isKeyed();
-  find('patch-green-text').textContent = isKeyed() ? '綠幕（變透明）' : '背景的顏色';
-  find('format').textContent = isKeyed()
-    ? '輸出透明背景的 WebM，適合疊在其他畫面上'
-    : '關閉時畫面原樣接起來，輸出 MP4';
+  find('patch-green-text').textContent = say(isKeyed() ? 'fillGreen' : 'fillBackground');
+  find('format').textContent = say(isKeyed() ? 'keyedFormat' : 'unkeyedFormat');
   find('extension').textContent = `.${kind()}`;
   records.changed();
   showGreen();
@@ -279,11 +302,15 @@ function showGreen() {
   const green = parts.filter(({ picture }) => greens.get(picture)?.green === true);
   const others = parts.filter(({ picture }) => greens.get(picture)?.green === false);
   const isBlocked = isKeyed() && others.length > 0;
-  const names = others.map(({ name }) => `「${name}」`).join('');
   let text = '';
-  if (isBlocked) text = `${names}的背景不是單純的綠色，不能去背。請關閉去除綠幕，或移除這些資料夾。`;
-  else if (!isKeyed() && green.length > 0 && others.length > 0) text = '有些資料夾是綠幕，有些不是。';
-  else if (!isKeyed() && green.length > 0) text = '偵測到綠幕。需要透明背景的話，可以開啟去除綠幕。';
+  if (isBlocked) {
+    text = say(
+      'notGreen',
+      others.map(({ name }) => name),
+    );
+  } else if (!isKeyed() && green.length > 0) {
+    text = say(others.length > 0 ? 'someGreen' : 'foundGreen');
+  }
   find('green').textContent = text;
   find('green').classList.toggle('problem', isBlocked);
   showReadiness(isBlocked);
@@ -298,12 +325,12 @@ function showReadiness(isBlocked) {
   }
   find('export').disabled = !isReady || !hasRate || isBlocked || isExporting;
   if (isExporting) return;
-  let text = isKeyed() ? '會去除綠幕，輸出透明背景的 WebM。' : '會保留背景，輸出 MP4。';
-  if (clips.length === 0) text = '還沒有加入資料夾。';
-  else if (hasWrongClip) text = '有資料夾的張數或圖片大小不對，請到「組合影片」修改。';
-  else if (isBlocked) text = '有資料夾不是綠幕，請到「去背」處理。';
-  else if (!hasRate) text = '每秒的張數要在 1 到 60 之間。';
-  setStatus(text, hasWrongClip || isBlocked || !hasRate);
+  let text = isKeyed() ? 'willKey' : 'willKeep';
+  if (clips.length === 0) text = 'noFolders';
+  else if (hasWrongClip) text = 'wrongFolder';
+  else if (isBlocked) text = 'blockedFolder';
+  else if (!hasRate) text = 'badRate';
+  setStatus(say(text), hasWrongClip || isBlocked || !hasRate);
 }
 
 function setStatus(text, isProblem = false) {
@@ -350,7 +377,7 @@ async function openRecord(record, folders) {
     folders.map((folder) =>
       folder && readClip(folder).catch((error) => {
         console.error(error);
-        problems.push(`「${folder.name}」裡有讀不到的 PNG，沒有加入。`);
+        problems.push(say('damagedFolder', folder.name));
         return null;
       }),
     ),
@@ -371,7 +398,7 @@ async function openRecord(record, folders) {
     const isSame =
       files.length === clip.pictures.length &&
       clip.pictures.every(({ file }, at) => file.name === files[at]);
-    if (!isSame) problems.push(`「${clip.name}」裡的圖片和上次不同，請檢查張數、修補和去背。`);
+    if (!isSame) problems.push(say('changedFolder', clip.name));
   });
   patches.fromRecord(record?.patches ?? [], opened, numberIn);
   look.values = record?.look ?? {};
@@ -385,6 +412,38 @@ async function openRecord(record, folders) {
 }
 
 const records = new Records({ read: readRecord, open: openRecord });
+
+// ---------- language ----------
+
+/** Shows the whole page in the language that it has now. What is being edited stays. */
+function translate() {
+  fillTexts();
+  look.translate();
+  clips.forEach(translateClip);
+  records.translate();
+  // told in the other language
+  find('add-problem').textContent = '';
+  update();
+}
+
+find('language').value = document.documentElement.lang;
+find('language').addEventListener('change', async ({ target }) => {
+  document.documentElement.lang = target.value;
+  translate();
+  // The program remembers it, and tells its own problems in it.
+  let problem = null;
+  try {
+    const request = JSON.stringify({ language: target.value });
+    const response = await send('/language', new Blob([`${request}\n`]));
+    if (!response.ok) ({ problem } = await response.json());
+  } catch (error) {
+    console.error(error);
+    problem = say('serverGone');
+  }
+  if (problem === null) return;
+  find('saved').textContent = problem;
+  find('saved').classList.add('problem');
+});
 
 // ---------- tabs ----------
 
@@ -435,13 +494,14 @@ async function checkGreen(picture) {
 function fileName() {
   // characters that Windows does not allow
   const name = find('name').value.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
-  return `${name || '組合影片'}.${kind()}`;
+  return `${name || say('usualName')}.${kind()}`;
 }
 
 function setExporting(value) {
   isExporting = value;
   find('fields').disabled = value;
   find('show-records').disabled = value;
+  find('language').disabled = value;
   find('sheet').inert = value;
   showGreen();
   find('cancel').hidden = !value;
@@ -459,7 +519,7 @@ async function showProgress(total) {
     if (!isExporting) return;
     if (count !== null) {
       find('progress').value = count / total;
-      setStatus(count < total ? `輸出中… ${count} / ${total} 張` : '快好了，正在存檔…');
+      setStatus(count < total ? say('exporting', count, total) : say('saving'));
     }
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
@@ -481,7 +541,7 @@ async function exportVideo() {
   if (find('with-record').checked) request.record = readRecord().record;
   const save = find('save');
   save.hidden = true;
-  setStatus('準備中…');
+  setStatus(say('preparing'));
   patches.leave();
   preview.pause();
   setExporting(true);
@@ -496,12 +556,12 @@ async function exportVideo() {
       save.download = fileName();
       save.hidden = false;
       save.click();
-      text = ['完成，影片存到瀏覽器的下載資料夾。', ...result.warnings].join('');
+      text = [say('exported'), ...result.warnings].join('');
       isProblem = result.warnings.length > 0;
     } else if (result.cancelled) {
-      text = '已取消。';
+      text = say('cancelled');
     } else {
-      text = result.problem ?? SERVER_GONE;
+      text = result.problem ?? say('serverGone');
       isProblem = true;
     }
   } catch (error) {
@@ -519,10 +579,10 @@ async function whyFailed(pictures) {
     try {
       await file.slice(0, 1).arrayBuffer();
     } catch {
-      return `讀不到「${file.name}」，檔案可能被移走或改過了。請重新加入資料夾。`;
+      return say('fileGone', file.name);
     }
   }
-  return SERVER_GONE;
+  return say('serverGone');
 }
 
 // ---------- events ----------
@@ -558,7 +618,7 @@ document.addEventListener('dragover', (event) => {
   if (isExporting) event.dataTransfer.dropEffect = 'none';
   else {
     const isRecord = [...event.dataTransfer.items].some(isVideo);
-    find('drop').textContent = isRecord ? '放開就會打開影片裡的編輯紀錄' : '放開就會加入';
+    find('drop').textContent = say(isRecord ? 'dropVideo' : 'dropFolders');
     find('drop').hidden = false;
   }
 });
@@ -607,4 +667,4 @@ window.addEventListener('beforeunload', (event) => {
   if (isExporting) event.preventDefault();
 });
 openTab('combine');
-update();
+translate();

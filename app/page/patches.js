@@ -1,7 +1,7 @@
-import { SERVER_GONE, body, send } from './server.js';
+import { body, send } from './server.js';
+import { say } from './texts.js';
 
 const AREAS = ['rectangle', 'ellipse'];
-const NAMES = { rectangle: '方形', ellipse: '橢圓形', spot: '小塊', brush: '筆刷' };
 /** The sides that each handle moves: x, then y. */
 const HANDLES = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 const CURSORS = ['nwse', 'ns', 'nesw', 'ew', 'ew', 'nesw', 'ns', 'nwse'];
@@ -42,26 +42,23 @@ const BRUSH_SIZES = [
 const LEFTOVER_MODES = ['spot', 'more', ...BRUSHES];
 /** The elements for each kind of patch. */
 const PANELS = {
-  area: { tab: 'patch', group: '修補', hint: 'patch-hint', list: 'patch-list', tools: 'area-tools' },
+  area: { tab: 'patch', hint: 'patch-hint', list: 'patch-list', tools: 'area-tools' },
   leftover: {
     tab: 'key',
-    group: '去背',
     hint: 'leftover-hint',
     list: 'leftover-list',
     tools: 'leftover-tools',
   },
 };
-const AREA_HINT = '蓋住固定位置上多餘的東西。原本的圖片不會被改動。';
-const KEYED_HINT = '手臂和身體之間的白塊之類，先用點選清除，前後的張會一起清掉。抓不準的地方再用筆刷一張一張塗。';
-const UNKEYED_HINT = '沒有開啟去除綠幕時，點到和塗到的地方會變成背景的顏色。';
+/** What to do next, by what the page waits for. */
 const HINTS = {
-  rectangle: '在畫面上拖出要蓋住的範圍，按 Esc 取消。',
-  ellipse: '在畫面上拖出要蓋住的範圍，按 Esc 取消。',
-  spot: '點一下沒去掉的小塊，前後的張會一起找。按 Esc 取消。',
-  more: '換到漏掉的張，再點一下同一塊。按 Esc 取消。',
-  brush: '在畫面上拖曳，塗掉不要的地方。只影響這一張，按 Esc 結束。放大後按住滑鼠中鍵可以移動畫面。',
-  eraser: '在塗過頭的地方拖曳，把畫面擦回來。只影響這一張，按 Esc 結束。放大後按住滑鼠中鍵可以移動畫面。',
-  pick: '在畫面上點一下要用的顏色，按 Esc 取消。',
+  rectangle: 'drawHint',
+  ellipse: 'drawHint',
+  spot: 'spotHint',
+  more: 'missedHint',
+  brush: 'brushHint',
+  eraser: 'eraserHint',
+  pick: 'pickHint',
 };
 
 const find = (id) => document.getElementById(id);
@@ -285,11 +282,11 @@ export class Patches {
   }
 
   #barsOf(kind) {
-    const { tab, group } = PANELS[kind];
+    const { tab } = PANELS[kind];
     return this.#listed(kind).map((patch, index) => ({
-      name: `${index + 1}. ${NAMES[patch.shape]}`,
+      name: `${index + 1}. ${say(`shapes.${patch.shape}`)}`,
       tab,
-      group,
+      group: say(tab),
       color: this.#colorOf(patch),
       parts: patch.spans === null ? [[1, this.#frames.length]] : this.#numbersOf(patch),
       isSelected: patch === this.#selected,
@@ -499,7 +496,7 @@ export class Patches {
     });
     const pictures = [all[index], ...after, ...before].map(({ picture }) => picture);
     this.#isSearching = true;
-    this.#note = isSingle ? '檢查中…' : '正在前後的張裡找同一塊…';
+    this.#note = say(isSingle ? 'checking' : 'searching');
     this.render();
     let result = null;
     let problem = '';
@@ -515,19 +512,16 @@ export class Patches {
       const response = await send('/follow', body(request, pictures));
       const answer = await response.json();
       if (response.ok) result = answer;
-      else problem = answer.problem ?? SERVER_GONE;
+      else problem = answer.problem ?? say('serverGone');
     } catch (error) {
       console.error(error);
-      problem = SERVER_GONE;
+      problem = say('serverGone');
     }
     this.#isSearching = false;
     if (result?.large) {
-      problem = '選到的範圍太大，沒有清除。這個功能只清小塊，大塊的請到「修補」用方形或橢圓形蓋住。';
+      problem = say('tooLarge');
     } else if (result?.points.length === 0) {
-      problem =
-        target === null
-          ? '這裡找不到可以清除的小塊，請再點一次。'
-          : '這裡沒有顏色相近的小塊。顏色不同的請按「點選清除」另外加一塊。';
+      problem = say(target === null ? 'noSpot' : 'noSimilarSpot');
     }
     this.#note = problem;
     this.render();
@@ -615,11 +609,12 @@ export class Patches {
     if (!this.#patches.some(({ shape }) => shape === 'brush')) find('erase-brush').disabled = true;
     const isLeftoverMode =
       this.#mode === 'pick' ? !isArea(selected) : LEFTOVER_MODES.includes(this.#mode);
-    const usual = this.#isKeyed ? KEYED_HINT : UNKEYED_HINT;
+    const usual = this.#isKeyed ? 'keyedHint' : 'unkeyedHint';
     // Only a search for a spot leaves a note.
-    find('leftover-hint').textContent = this.#note || (isLeftoverMode ? HINTS[this.#mode] : usual);
-    find('patch-hint').textContent =
-      this.#mode === null || isLeftoverMode ? AREA_HINT : HINTS[this.#mode];
+    find('leftover-hint').textContent = this.#note || say(isLeftoverMode ? HINTS[this.#mode] : usual);
+    find('patch-hint').textContent = say(
+      this.#mode === null || isLeftoverMode ? 'patchHint' : HINTS[this.#mode],
+    );
     for (const [kind, { list, tools }] of Object.entries(PANELS)) {
       this.#renderList(find(list), this.#listed(kind));
       find(tools).hidden = selected === null || kindOf(selected) !== kind;
@@ -653,18 +648,18 @@ export class Patches {
     list.hidden = patches.length === 0;
     list.replaceChildren(
       ...patches.map((patch, index) => {
-        const label = `${index + 1}. ${NAMES[patch.shape]}`;
+        const label = `${index + 1}. ${say(`shapes.${patch.shape}`)}`;
         const choose = document.createElement('button');
         choose.type = 'button';
         choose.setAttribute('aria-pressed', String(patch === this.#selected));
         const swatch = document.createElement('span');
         swatch.className = 'swatch';
         swatch.style.background = this.#colorOf(patch);
-        choose.append(swatch, `${label}（${this.#describe(patch)}）`);
+        choose.append(swatch, say('labelWithFrames', label, this.#describe(patch)));
         choose.addEventListener('click', () => this.#select(patch));
         const remove = document.createElement('button');
-        Object.assign(remove, { type: 'button', textContent: '✕', title: '刪除' });
-        remove.setAttribute('aria-label', `刪除 ${label}`);
+        Object.assign(remove, { type: 'button', textContent: '✕', title: say('delete') });
+        remove.setAttribute('aria-label', say('deleteOf', label));
         remove.addEventListener('click', () => this.#remove(patch));
         const row = document.createElement('li');
         row.append(choose, remove);
@@ -690,11 +685,11 @@ export class Patches {
   }
 
   #describe(patch) {
-    if (patch.spans === null) return '全部';
+    if (patch.spans === null) return say('everyFrame');
     const parts = this.#numbersOf(patch);
-    if (parts.length === 0) return '沒有用到';
+    if (parts.length === 0) return say('notUsed');
     const text = parts.map(([first, last]) => (first === last ? first : `${first}–${last}`));
-    return `全片第 ${text.join('、')} 張`;
+    return say('someFrames', text);
   }
 
   #colorOf({ color }) {

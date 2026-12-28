@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="{{language}}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -14,132 +14,132 @@
       <header class="top">
         <div class="title">
           <h1><img src="icon.svg" alt="" />PNG Video Editor</h1>
-          <button id="show-records" type="button">編輯紀錄…</button>
+          <button id="show-records" type="button" data-text="records"></button>
           <span id="saved" role="status"></span>
         </div>
-        <div id="tabs" role="tablist" aria-label="功能">
+        <div id="tabs" role="tablist" data-label="tabs">
           <button id="tab-combine" type="button" role="tab" aria-controls="panel-combine">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h16v6H4z" /></svg>
-            組合影片
+            <span data-text="combine"></span>
           </button>
           <button id="tab-patch" type="button" role="tab" aria-controls="panel-patch">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h10v10H4zM15 9.5a5.5 5.5 0 1 1-5.5 5.5" /></svg>
-            修補
+            <span data-text="patch"></span>
           </button>
           <button id="tab-key" type="button" role="tab" aria-controls="panel-key">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a4 4 0 0 1 0 8a4 4 0 0 1 0-8M4 21c0-5 3.5-8 8-8s8 3 8 8" /></svg>
-            去背
+            <span data-text="key"></span>
           </button>
           <button id="tab-output" type="button" role="tab" aria-controls="panel-output">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5l5-5M4 20h16" /></svg>
-            輸出
+            <span data-text="output"></span>
           </button>
         </div>
-        <p id="summary" role="status"></p>
+        <div class="end">
+          <p id="summary" role="status"></p>
+          <select id="language" aria-label="語言 / Language" title="語言 / Language">
+            <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
+            <option value="en" lang="en">English</option>
+          </select>
+        </div>
       </header>
 
       <form id="form" novalidate>
         <fieldset id="fields" class="fields">
           <section id="panel-combine" role="tabpanel" aria-labelledby="tab-combine">
             <div class="heading">
-              <h2>資料夾</h2>
-              <button id="add" type="button">加入資料夾…</button>
+              <h2 data-text="folders"></h2>
+              <button id="add" type="button" data-text="addFolders"></button>
             </div>
             <input id="folder" type="file" webkitdirectory multiple hidden />
-            <p>
-              從上到下依序播放。選上一層資料夾，裡面有 PNG 的資料夾會全部加入。
-              瀏覽器會先問你同不同意，檔案只會留在這台電腦。
-            </p>
+            <p data-text="foldersHint"></p>
             <ol id="clips"></ol>
             <p id="add-problem" class="problem" role="alert"></p>
           </section>
           <section id="panel-patch" role="tabpanel" aria-labelledby="tab-patch">
-            <h2>修補</h2>
+            <h2 data-text="patch"></h2>
             <p id="patch-hint" role="status"></p>
             <div class="row">
-              <button id="add-rectangle" type="button">＋ 方形</button>
-              <button id="add-ellipse" type="button">＋ 橢圓形</button>
+              <button id="add-rectangle" type="button" data-text="addRectangle"></button>
+              <button id="add-ellipse" type="button" data-text="addEllipse"></button>
             </div>
             <ol id="patch-list" class="patches" hidden></ol>
             <div id="area-tools" class="patch-tools" hidden>
               <!-- The page moves it to the tools for leftovers while one of those is selected. -->
-              <div id="fill" class="row" role="radiogroup" aria-label="蓋上的顏色">
+              <div id="fill" class="row" role="radiogroup" data-label="fill">
                 <label><input id="patch-green" type="radio" name="patch-fill" /> <span id="patch-green-text"></span></label>
-                <label><input id="patch-colored" type="radio" name="patch-fill" /> 顏色</label>
-                <input id="patch-color" type="color" value="#ffffff" aria-label="顏色" />
-                <button id="pick-color" type="button">從畫面吸</button>
+                <label><input id="patch-colored" type="radio" name="patch-fill" /> <span data-text="fillColor"></span></label>
+                <input id="patch-color" type="color" value="#ffffff" data-label="fillColor" />
+                <button id="pick-color" type="button" data-text="pickColor"></button>
               </div>
-              <div class="row" role="radiogroup" aria-label="用在哪些圖片">
-                <label><input id="patch-always" type="radio" name="patch-frames" /> 全部</label>
-                <label><input id="patch-sometimes" type="radio" name="patch-frames" /> 全片第</label>
-                <input id="patch-from" type="number" min="1" aria-label="修補從第幾張" /> 到
-                <input id="patch-to" type="number" min="1" aria-label="修補到第幾張" /> 張
+              <div class="row" role="radiogroup" data-label="frames">
+                <label><input id="patch-always" type="radio" name="patch-frames" /> <span data-text="allFrames"></span></label>
+                <label><input id="patch-sometimes" type="radio" name="patch-frames" /> <span data-text="spanBefore"></span></label>
+                <input id="patch-from" type="number" min="1" data-label="spanFirst" /> <span data-text="spanTo"></span>
+                <input id="patch-to" type="number" min="1" data-label="spanLast" /> <span data-text="numberAfter"></span>
               </div>
             </div>
           </section>
           <section id="panel-key" role="tabpanel" aria-labelledby="tab-key">
-            <h2>去背</h2>
+            <h2 data-text="key"></h2>
             <label class="choice">
               <input id="keyed" type="checkbox" role="switch" />
-              <span>去除綠幕<small id="format"></small></span>
+              <span><span data-text="removeGreen"></span><small id="format"></small></span>
             </label>
             <p id="green" role="status"></p>
-            <h3>清除沒去掉的地方</h3>
+            <h3 data-text="leftovers"></h3>
             <div class="row">
-              <button id="add-spot" type="button" title="點一下沒去掉的小塊，前後的張會一起清掉">點選清除</button>
-              <button id="add-brush" type="button" title="用手塗掉這一張裡點選抓不準的地方">筆刷</button>
-              <button id="erase-brush" type="button" title="把筆刷塗過頭的地方擦回來">復原筆刷</button>
+              <button id="add-spot" type="button" data-title="addSpotHint" data-text="addSpot"></button>
+              <button id="add-brush" type="button" data-title="addBrushHint" data-text="addBrush"></button>
+              <button id="erase-brush" type="button" data-title="eraseBrushHint" data-text="eraseBrush"></button>
             </div>
             <p id="leftover-hint" role="status"></p>
             <ol id="leftover-list" class="patches" hidden></ol>
             <div id="leftover-tools" class="patch-tools" hidden>
               <div id="spot-tools" class="patch-tools">
-                <label class="line" title="數字越大，和點到的顏色差越多也會清掉">
-                  顏色範圍
+                <label class="line" data-title="toleranceHint">
+                  <span data-text="tolerance"></span>
                   <input id="spot-tolerance" type="range" min="10" max="150" step="5" />
                   <output id="spot-tolerance-text"></output>
                 </label>
                 <div class="row">
-                  <button id="spot-more" type="button">補點漏掉的張</button>
-                  <button id="spot-drop" type="button">這一張不清</button>
-                  <button id="spot-only" type="button">只清這一張</button>
+                  <button id="spot-more" type="button" data-text="addMissed"></button>
+                  <button id="spot-drop" type="button" data-text="skipFrame"></button>
+                  <button id="spot-only" type="button" data-text="onlyFrame"></button>
                 </div>
               </div>
               <div id="brush-tools" class="patch-tools">
-                <label class="line" title="佔整個畫面寬度的多少">
-                  筆刷大小
+                <label class="line" data-title="brushSizeHint">
+                  <span data-text="brushSize"></span>
                   <input id="brush-size" type="range" min="0" max="19" value="10" />
                   <output id="brush-size-text"></output>
                 </label>
                 <div class="row">
-                  <button id="brush-undo" type="button" title="拿掉這一張最後塗的一筆（Ctrl+Z）">退一筆</button>
+                  <button id="brush-undo" type="button" data-title="undoStrokeHint" data-text="undoStroke"></button>
                 </div>
               </div>
             </div>
             <div id="look" hidden>
               <div class="heading">
-                <h3>去背設定</h3>
-                <button id="reset" type="button">恢復預設</button>
+                <h3 data-text="look"></h3>
+                <button id="reset" type="button" data-text="reset"></button>
               </div>
               <div id="ranges"></div>
               <label class="choice">
                 <input id="watermarks" type="checkbox" />
-                <span>清除左上角和右下角的浮水印</span>
+                <span data-text="watermarks"></span>
               </label>
             </div>
           </section>
           <section id="panel-output" role="tabpanel" aria-labelledby="tab-output">
-            <h2>輸出</h2>
-            <label class="line">每秒 <input id="rate" type="number" min="1" max="60" value="24" required /> 張</label>
-            <label class="line">檔名 <input id="name" type="text" maxlength="100" placeholder="組合影片" /><span id="extension"></span></label>
+            <h2 data-text="output"></h2>
+            <label class="line"><span data-text="rateBefore"></span> <input id="rate" type="number" min="1" max="60" value="24" required /> <span data-text="rateAfter"></span></label>
+            <label class="line"><span data-text="fileName"></span> <input id="name" type="text" maxlength="100" data-placeholder="usualName" /><span id="extension"></span></label>
             <label class="choice">
               <input id="with-record" type="checkbox" checked />
               <span>
-                把編輯紀錄存進影片
-                <small>
-                  之後把影片拖進這個網頁，就能繼續編輯。紀錄裡有設定，還有資料夾和圖片的名稱，沒有圖片。
-                  影片要給別人，又不想讓人看到這些名稱時，請關掉。
-                </small>
+                <span data-text="withRecord"></span>
+                <small data-text="withRecordHint"></small>
               </span>
             </label>
           </section>
@@ -148,30 +148,30 @@
           <p id="status" role="status"></p>
           <progress id="progress" value="0" max="1" hidden></progress>
           <div class="buttons">
-            <a id="save" hidden>再存一次</a>
-            <button id="cancel" type="button" hidden>取消</button>
-            <button id="export" type="button" class="primary" disabled>輸出影片</button>
+            <a id="save" hidden data-text="saveAgain"></a>
+            <button id="cancel" type="button" hidden data-text="cancel"></button>
+            <button id="export" type="button" class="primary" disabled data-text="export"></button>
           </div>
         </div>
       </form>
 
-      <section class="viewer" aria-label="預覽">
+      <section class="viewer" data-label="preview">
         <div class="toolbar">
-          <div id="views" role="radiogroup" aria-label="看哪一種畫面" hidden>
-            <label><input type="radio" name="view" value="result" checked /> 去背結果</label>
-            <label><input type="radio" name="view" value="original" /> 原圖</label>
+          <div id="views" role="radiogroup" data-label="views" hidden>
+            <label><input type="radio" name="view" value="result" checked /> <span data-text="result"></span></label>
+            <label><input type="radio" name="view" value="original" /> <span data-text="original"></span></label>
           </div>
-          <div id="backdrops" role="radiogroup" aria-label="預覽的背景" hidden>
-            <input type="radio" name="backdrop" value="" title="透明格子" aria-label="透明格子" checked />
-            <input type="radio" name="backdrop" value="#000000" title="黑色" aria-label="黑色" />
-            <input type="radio" name="backdrop" value="#ffffff" title="白色" aria-label="白色" />
-            <input type="radio" name="backdrop" value="#808080" title="灰色" aria-label="灰色" />
-            <input type="radio" name="backdrop" value="#ff0000" title="紅色" aria-label="紅色" />
-            <input type="radio" name="backdrop" value="#0000ff" title="藍色" aria-label="藍色" />
+          <div id="backdrops" role="radiogroup" data-label="backdrops" hidden>
+            <input type="radio" name="backdrop" value="" data-title="checkered" data-label="checkered" checked />
+            <input type="radio" name="backdrop" value="#000000" data-title="black" data-label="black" />
+            <input type="radio" name="backdrop" value="#ffffff" data-title="white" data-label="white" />
+            <input type="radio" name="backdrop" value="#808080" data-title="gray" data-label="gray" />
+            <input type="radio" name="backdrop" value="#ff0000" data-title="red" data-label="red" />
+            <input type="radio" name="backdrop" value="#0000ff" data-title="blue" data-label="blue" />
           </div>
-          <span class="zoom-hint">滾輪放大，拖曳移動</span>
-          <select id="zoom" aria-label="預覽大小">
-            <option value="">符合視窗</option>
+          <span class="zoom-hint" data-text="zoomHint"></span>
+          <select id="zoom" data-label="zoom">
+            <option value="" data-text="fit"></option>
             <option value="1">100%</option>
             <option value="2">200%</option>
             <option value="4">400%</option>
@@ -180,32 +180,32 @@
           </select>
         </div>
         <div id="stage" class="fitted">
-          <p id="empty">把一個或多個 PNG 資料夾拖到這裡</p>
+          <p id="empty" data-text="empty"></p>
           <div id="sheet" hidden>
             <canvas id="picture"></canvas>
-            <svg id="overlay" tabindex="0" aria-label="修補的位置"></svg>
+            <svg id="overlay" tabindex="0" data-label="places"></svg>
           </div>
         </div>
         <div class="player">
-          <button id="earlier" type="button" title="上一張" aria-label="上一張" disabled>◀</button>
-          <button id="play" type="button" title="空白鍵" disabled>播放</button>
-          <button id="later" type="button" title="下一張" aria-label="下一張" disabled>▶</button>
+          <button id="earlier" type="button" data-title="earlier" data-label="earlier" disabled>◀</button>
+          <button id="play" type="button" data-title="space" disabled data-text="play"></button>
+          <button id="later" type="button" data-title="later" data-label="later" disabled>▶</button>
           <span id="position-text"></span>
           <span id="total-text"></span>
           <p id="picture-name"></p>
         </div>
       </section>
 
-      <section id="timeline" aria-label="時間軸">
+      <section id="timeline" data-label="timeline">
         <div class="names" aria-hidden="true">
           <span class="ruler"></span>
-          <span class="film">資料夾</span>
+          <span class="film" data-text="folders"></span>
           <div id="lane-names"></div>
         </div>
         <div id="tracks">
           <div id="ruler" class="ruler">
             <div id="seconds" aria-hidden="true"></div>
-            <input id="position" type="range" min="1" max="1" value="1" aria-label="目前的張數" disabled />
+            <input id="position" type="range" min="1" max="1" value="1" data-label="position" disabled />
           </div>
           <div id="film" class="film"></div>
           <div id="patch-lanes"></div>
@@ -216,33 +216,30 @@
     </main>
     <dialog id="records" aria-labelledby="records-title">
       <div class="heading">
-        <h2 id="records-title">編輯紀錄</h2>
-        <button id="close-records" type="button" aria-label="關閉">✕</button>
+        <h2 id="records-title" data-text="recordsTitle"></h2>
+        <button id="close-records" type="button" data-label="close">✕</button>
       </div>
-      <p>
-        每支影片的設定都會自動儲存。圖片沒有複製，所以請保留原本的資料夾。
-        也可以把輸出過的影片拖進網頁，打開裡面的紀錄。
-      </p>
+      <p data-text="recordsHint"></p>
       <p id="records-problem" class="problem" role="alert"></p>
-      <p id="no-records" hidden>還沒有紀錄。加入資料夾後就會自動儲存。</p>
+      <p id="no-records" hidden data-text="noRecords"></p>
       <ol id="record-list"></ol>
       <input id="video" type="file" accept=".mp4,.webm" hidden />
       <div class="buttons">
-        <button id="open-video" type="button">從影片打開…</button>
-        <button id="new-video" type="button">開始新影片</button>
+        <button id="open-video" type="button" data-text="openVideo"></button>
+        <button id="new-video" type="button" data-text="newVideo"></button>
       </div>
     </dialog>
 
     <dialog id="reopen" aria-labelledby="reopen-name">
       <h2 id="reopen-name"></h2>
-      <p>需要先找回這些資料夾。可以一次把它們都拖進來，也可以選它們的上一層資料夾。</p>
+      <p data-text="reopenHint"></p>
       <ol id="missing"></ol>
       <p id="reopen-problem" class="problem" role="alert"></p>
       <div class="buttons">
-        <button id="cancel-reopen" type="button">取消</button>
-        <button id="skip-folders" type="button">略過缺少的</button>
-        <button id="choose-again" type="button">選資料夾…</button>
-        <button id="allow-folders" type="button" class="primary">同意讀取</button>
+        <button id="cancel-reopen" type="button" data-text="cancel"></button>
+        <button id="skip-folders" type="button" data-text="skipFolders"></button>
+        <button id="choose-again" type="button" data-text="chooseFolder"></button>
+        <button id="allow-folders" type="button" class="primary" data-text="allowFolders"></button>
       </div>
     </dialog>
 

@@ -1,10 +1,10 @@
 import { readSource } from './folders.js';
-import { SERVER_GONE, send } from './server.js';
+import { send } from './server.js';
 import { findSource, forgetSource, keepSource } from './sources.js';
+import { say } from './texts.js';
 
 /** Milliseconds without a change before the record is saved. */
 const CALM = 800;
-const TIME = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
 
 const find = (id) => document.getElementById(id);
 const newId = () => crypto.randomUUID().replaceAll('-', '');
@@ -15,10 +15,10 @@ async function ask(path, value = {}, file = '') {
     response = await send(path, new Blob([`${JSON.stringify(value)}\n`, file]));
   } catch (error) {
     console.error(error);
-    throw new Error(SERVER_GONE);
+    throw new Error(say('serverGone'));
   }
   const answer = await response.json();
-  if (!response.ok) throw new Error(answer.problem ?? SERVER_GONE);
+  if (!response.ok) throw new Error(answer.problem ?? say('serverGone'));
   return answer;
 }
 
@@ -72,6 +72,14 @@ export class Records {
     this.#timer = setTimeout(() => void this.#save(), CALM);
   }
 
+  /** Has to be called when the page has another language. */
+  translate() {
+    const state = find('saved');
+    if (this.#saved === '' || state.textContent === '') return;
+    // A problem is told again the next time that saving fails.
+    state.textContent = state.classList.contains('problem') ? '' : say('saved');
+  }
+
   #save() {
     clearTimeout(this.#timer);
     // One after the other, so that an older one is never written last.
@@ -89,10 +97,10 @@ export class Records {
     try {
       await ask('/records/save', record);
       this.#saved = text;
-      state.textContent = '已自動儲存';
+      state.textContent = say('saved');
       state.classList.remove('problem');
     } catch (error) {
-      state.textContent = `沒有儲存：${error.message}`;
+      state.textContent = say('notSaved', error.message);
       state.classList.add('problem');
       return false;
     }
@@ -141,33 +149,34 @@ export class Records {
     title.textContent = name;
     const details = document.createElement('small');
     const isCurrent = id === this.#id;
+    const time = new Intl.DateTimeFormat(say('locale'), { dateStyle: 'medium', timeStyle: 'short' });
     details.textContent = [
-      ...(isCurrent ? ['正在編輯'] : []),
-      TIME.format(new Date(saved * 1000)),
-      `${folders.length} 個資料夾`,
-      `${count} 張`,
-      `${seconds.toFixed(1)} 秒`,
-    ].join('，');
+      ...(isCurrent ? [say('current')] : []),
+      time.format(new Date(saved * 1000)),
+      say('foldersOf', folders.length),
+      say('framesOf', count),
+      say('seconds', seconds.toFixed(1)),
+    ].join(say('listSeparator'));
     text.append(title, details);
     text.title = folders.join('\n');
     const open = document.createElement('button');
-    Object.assign(open, { type: 'button', textContent: '打開', disabled: isCurrent });
-    open.setAttribute('aria-label', `打開 ${name}`);
+    Object.assign(open, { type: 'button', textContent: say('open'), disabled: isCurrent });
+    open.setAttribute('aria-label', say('openOf', name));
     open.addEventListener('click', () => void this.#load(id));
     const remove = document.createElement('button');
-    Object.assign(remove, { type: 'button', textContent: '刪除', disabled: isCurrent });
-    remove.setAttribute('aria-label', `刪除 ${name}`);
+    Object.assign(remove, { type: 'button', textContent: say('delete'), disabled: isCurrent });
+    remove.setAttribute('aria-label', say('deleteOf', name));
     remove.addEventListener('click', () => {
       if (remove.dataset.sure) {
         void this.#remove(id);
         return;
       }
       remove.dataset.sure = 'true';
-      remove.textContent = '再按一次刪除';
+      remove.textContent = say('deleteAgain');
     });
     remove.addEventListener('blur', () => {
       delete remove.dataset.sure;
-      remove.textContent = '刪除';
+      remove.textContent = say('delete');
     });
     row.append(text, open, remove);
     return row;
@@ -203,7 +212,7 @@ export class Records {
   async openVideo(file) {
     find('reopen').close();
     if (!find('records').open) await this.#showList();
-    find('records-problem').textContent = '正在讀取影片…';
+    find('records-problem').textContent = say('readingVideo');
     // The list may have a newer record of the same video, which has to stay.
     await this.#openFrom(() => ask('/records/read', {}, file), true);
   }
@@ -282,20 +291,20 @@ export class Records {
       taken += 1;
     }
     find('reopen-problem').textContent =
-      taken === 0 ? '這裡面沒有缺少的資料夾。名稱要和上次一樣。' : '';
+      taken === 0 ? say('noMissingFolder') : '';
     if (found.every((folder) => folder !== null)) void this.#finish();
     else this.#showMissing();
   }
 
   #showMissing() {
     const { record, folders, sources } = this.#waiting;
-    find('reopen-name').textContent = `打開「${record.name}」`;
+    find('reopen-name').textContent = say('reopenOf', record.name);
     find('missing').replaceChildren(
       ...record.clips.map(({ name }, index) => {
         const row = document.createElement('li');
         const isFound = folders[index] !== null;
-        const state = isFound ? '找到了' : sources[index] ? '等你同意讀取' : '請重新選一次';
-        row.textContent = `${name}：${state}`;
+        const state = isFound ? 'found' : sources[index] ? 'needsPermission' : 'chooseAgain';
+        row.textContent = say('folderState', name, say(state));
         row.classList.toggle('found', isFound);
         return row;
       }),

@@ -20,6 +20,7 @@ import numpy as np
 from PIL import Image
 
 import keyer
+from texts import LANGUAGES, say, use_chosen_language, use_language
 
 APP = Path(__file__).resolve().parent
 CHARACTERS = APP.parent / "characters.json"
@@ -43,15 +44,15 @@ class Console:
     """For a person who dropped videos on the BAT."""
 
     def progress(self, stage, count, total):
-        name = "量角色的位置" if stage == "measure" else "去背中"
-        print(f"\r  {name}… 第 {count} 格            ", end="", flush=True)
+        text = say("measuring" if stage == "measure" else "converting", frame=count)
+        print(f"\r  {text}            ", end="", flush=True)
 
     def warning(self, text):
-        print(f"  注意：{text}")
+        print(f"  {say('warning', text=text)}")
 
     def done(self, path, count, seconds):
-        print(f"\r  完成，共 {count} 格，花了 {seconds:.0f} 秒。      ")
-        print(f"  檔案：{path}")
+        print(f"\r  {say('done', frames=count, seconds=round(seconds))}            ")
+        print(f"  {say('file', path=path)}")
 
 
 class Events:
@@ -83,9 +84,9 @@ class Pictures:
             self.files = [Path(file) for file in listed["pictures"]]
             self.rate = f"{int(listed['rate'])}/1"
         except (OSError, ValueError, KeyError, TypeError) as error:
-            raise Problem("讀不到圖片的清單，請再試一次。") from error
+            raise Problem(say("list_unreadable")) from error
         if not self.files:
-            raise Problem("沒有選到圖片。")
+            raise Problem(say("no_pictures"))
         self.total = len(self.files)
         self.height, self.width = self._read(self.files[0]).shape[:2]
 
@@ -94,17 +95,17 @@ class Pictures:
             with Image.open(file) as picture:
                 return np.asarray(picture.convert("RGB"))
         except (OSError, ValueError, SyntaxError) as error:
-            raise Problem(f"讀不到圖片「{file.name}」，檔案可能壞掉或被移走了。") from error
+            raise Problem(say("picture_gone", name=file.name)) from error
 
     def frames(self):
         for file in self.files:
             frame = self._read(file)
             h, w = frame.shape[:2]
             if (w, h) != (self.width, self.height):
-                raise Problem(
-                    f"圖片大小不一樣：「{file.name}」是 {w}x{h}，"
-                    f"第一張「{self.files[0].name}」是 {self.width}x{self.height}。"
-                )
+                raise Problem(say(
+                    "other_size", name=file.name, size=f"{w}x{h}",
+                    first=self.files[0].name, first_size=f"{self.width}x{self.height}",
+                ))
             yield frame
 
     def first(self):
@@ -165,7 +166,7 @@ def probe(path):
     head = run.stdout[:200].split(b"\n")[0].decode("ascii", "replace")
     found = re.match(r"YUV4MPEG2 W(\d+) H(\d+) F(\d+):(\d+)", head)
     if not found:
-        raise Problem("讀不到這個影片，檔案可能壞掉，或不是影片檔。")
+        raise Problem(say("video_unreadable"))
     w, h, num, den = map(int, found.groups())
     return w, h, f"{num}/{den}"
 
@@ -248,10 +249,7 @@ def load_characters():
         except FileNotFoundError:
             continue
         except ValueError:
-            raise Problem(
-                f"{path.name} 的內容壞了，請用記事本修好。"
-                "也可以刪掉它重新開始，但自己新增的角色要再量一次。"
-            )
+            raise Problem(say("characters_damaged", file=path.name))
     return []
 
 
@@ -262,27 +260,27 @@ def save_characters(characters):
         partial.write_text(f"[\n{lines}\n]\n", "utf-8")
         partial.replace(CHARACTERS)
     except OSError as error:
-        raise Problem(f"記不住角色的大小和位置，請確認工具的資料夾可以寫入。（{error}）")
+        raise Problem(say("characters_not_saved", error=error))
 
 
 def choose(characters):
-    print("這是哪個角色的影片？\n")
+    print(f"{say('which_character')}\n")
     for n, c in enumerate(characters, 1):
         print(f"  {n}. {c['name']}")
-    print("  0. 新角色")
+    print(f"  0. {say('new_character')}")
     while True:
-        answer = input("\n輸入數字後按 Enter：").strip()
+        answer = input(f"\n{say('type_number')}").strip()
         if answer.isdecimal() and int(answer) <= len(characters):
             break
-        print("沒有這個選項，請再輸入一次。")
+        print(say("no_such_choice"))
     if int(answer):
         return characters[int(answer) - 1]
-    print("\n新角色的第一支影片請用「待機」。大小和腳底位置會依這支決定，以後的動作都沿用。")
+    print(f"\n{say('first_video')}")
     while True:
-        name = input("角色名稱：").strip()
+        name = input(say("character_name")).strip()
         if name and all(c["name"] != name for c in characters):
             return {"name": name}
-        print("請輸入名稱，而且不能和現有的角色相同。")
+        print(say("bad_name"))
 
 
 def new_crop(boxes, w, h):
@@ -310,11 +308,9 @@ def crop_for(character, w, h):
     """The character's crop, scaled when the video is larger or smaller than the first one."""
     sw, sh = character["source"]
     if abs(w / h - sw / sh) > 0.02 * sw / sh:
-        raise Problem(
-            f"這裡的畫面是 {w}x{h}，但「{character['name']}」用的是 {sw}x{sh}，長寬比例不同，"
-            f"人物大小會對不起來。\n請用相同比例重新產生，"
-            f"或把它當成新角色去背，再到桌寵設定裡的「對齊動作」調整。"
-        )
+        raise Problem(say(
+            "other_shape", size=f"{w}x{h}", character=character["name"], known_size=f"{sw}x{sh}",
+        ))
     x, y, cw, ch = character["crop"]
     left, top = round(x * w / sw), round(y * h / sh)
     right, bottom = min(w, round((x + cw) * w / sw)), min(h, round((y + ch) * h / sh))
@@ -322,8 +318,6 @@ def crop_for(character, w, h):
 
 
 # ---------- one video ----------
-
-SAVE_FAILED = "存檔失敗。請確認磁碟還有空間，而且存檔的資料夾可以寫入。"
 
 
 def free_name(path):
@@ -336,21 +330,20 @@ def free_name(path):
 def open_source(path):
     """The video or the pictures at this path, and the colour of the green background."""
     if not path.is_file():
-        raise Problem("找不到這個檔案。檔名裡如果有 & 之類的符號，請先改名再試。")
+        raise Problem(say("file_missing"))
     kind = path.suffix.lower()
     if kind != ".json" and kind not in VIDEOS:
-        raise Problem("這不是影片檔。支援 .mp4、.webm、.mov、.mkv、.avi、.m4v。")
+        raise Problem(say("not_a_video"))
     source = Pictures(path) if kind == ".json" else Video(path)
     first = source.first()
     if first is None:
-        raise Problem("影片裡沒有畫面。")
+        raise Problem(say("empty_video"))
     background, even = keyer.background_of(first)
     if keyer.greenness(background) < 90 or even < 0.6:
-        what = "圖片" if kind == ".json" else "影片"
-        raise Problem(
-            f"背景不是單純的綠色，無法去背。請用純綠色背景重新產生{what}。"
-            f"（量到的背景顏色：{', '.join(str(int(v)) for v in background)}）"
-        )
+        raise Problem(say(
+            "pictures_not_green" if kind == ".json" else "video_not_green",
+            color=", ".join(str(int(v)) for v in background),
+        ))
     return source, background
 
 
@@ -369,7 +362,7 @@ def measure(path, name, pool, ahead, report, patches=()):
         if count % 5 == 0:
             report.progress("measure", count, source.total)
     if not boxes:
-        raise Problem("綠色背景裡找不到角色。")
+        raise Problem(say("no_character"))
     return {"name": name, "source": [w, h], "crop": new_crop(boxes, w, h)}
 
 
@@ -383,7 +376,7 @@ def read_look(values):
         }
         return keyer.Look(**numbers, watermarks=values.get("watermarks", True) is not False)
     except (TypeError, ValueError, AttributeError) as error:
-        raise Problem("讀不到去背的設定，請再試一次。") from error
+        raise Problem(say("look_unreadable")) from error
 
 
 def read_spot(value):
@@ -508,7 +501,7 @@ def adjust(path, character, report):
             look, patches = read_look(request.get("settings", {})), read_patches(request)
             is_original = request.get("original") is True
         except (KeyError, TypeError, ValueError) as error:
-            raise Problem("讀不到去背的設定，請再試一次。") from error
+            raise Problem(say("look_unreadable")) from error
         if wanted != number:
             number, frame = wanted, source.frame(wanted)
         patched = keyer.covered(frame, patches, wanted, background)
@@ -519,7 +512,7 @@ def adjust(path, character, report):
         try:
             picture.save(output, "PNG", compress_level=1)
         except OSError as error:
-            raise Problem(SAVE_FAILED) from error
+            raise Problem(say("save_failed")) from error
         report.send("preview", frame=wanted)
     return None
 
@@ -546,7 +539,7 @@ def convert(
             try:
                 out.stdin.write(picture.tobytes())
             except OSError as error:
-                raise Problem(SAVE_FAILED) from error
+                raise Problem(say("save_failed")) from error
             count += 1
             faint.append(share)
             for side in touches:
@@ -556,10 +549,10 @@ def convert(
         try:
             out.stdin.close()
             if out.wait() or not count:
-                raise Problem(SAVE_FAILED)
+                raise Problem(say("save_failed"))
             partial.replace(result)
         except OSError as error:
-            raise Problem(SAVE_FAILED) from error
+            raise Problem(say("save_failed")) from error
     finally:
         if out.poll() is None:
             out.kill()
@@ -569,15 +562,13 @@ def convert(
     num, den = map(int, rate.split("/"))
     report.done(result, count, time.monotonic() - start)
     for side, n in cut_at.items():
-        report.warning(
-            f"第 {(n - 1) * den / num:.1f} 秒起，角色超出範圍的{side}邊，超出的部分會被切掉。"
-        )
+        report.warning(say("leaves_crop", seconds=f"{(n - 1) * den / num:.1f}", side=say(side)))
     if np.mean(faint) > 0.01:
-        report.warning("角色身上有偏綠的顏色，那些地方可能變成半透明，請檢查一下。")
+        report.warning(say("greenish_character"))
 
 
 def ask_for_files():
-    print("把影片拖進這個視窗，然後按 Enter：")
+    print(say("drop_videos"))
     line = input().strip()
     return [a or b for a, b in re.findall(r'"([^"]+)"|(\S+)', line)] if '"' in line else [line]
 
@@ -585,10 +576,10 @@ def ask_for_files():
 def ask_for_shrink():
     _, most = keyer.LIMITS["shrink"]
     while True:
-        answer = input(f"\n邊緣要往內縮幾格像素？0 到 {most}，直接按 Enter 是 0：").strip() or "0"
+        answer = input(f"\n{say('shrink', most=most)}").strip() or "0"
         if answer.isdecimal() and int(answer) <= most:
             return int(answer)
-        print("請輸入範圍內的數字。")
+        print(say("bad_number"))
 
 
 def workers():
@@ -630,8 +621,11 @@ def run_for_program(arguments):
     parser.add_argument("--replace", action="store_true")
     parser.add_argument("--adjust", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
+    # Older programs do not say it, and those speak Chinese.
+    parser.add_argument("--language", choices=LANGUAGES, default="zh-Hant")
     parser.add_argument("video", type=Path)
     options = parser.parse_args(arguments)
+    use_language(options.language)
 
     report = Events()
     try:
@@ -643,7 +637,7 @@ def run_for_program(arguments):
             return 1
         if options.new_character is not None:
             if not name:
-                raise Problem("角色名稱不能是空的。")
+                raise Problem(say("empty_name"))
             if known is not None and not options.replace:
                 report.send("known-character")
                 return 1
@@ -673,10 +667,10 @@ def run_for_program(arguments):
 
 
 def main():
-    print("綠幕影片去背工具\n")
+    print(f"{say('title')}\n")
     paths = [Path(a).absolute() for a in (sys.argv[1:] or ask_for_files()) if a]
     if not paths:
-        raise Problem("沒有收到影片。")
+        raise Problem(say("no_videos"))
     characters = load_characters()
     character = choose(characters)
     look = keyer.Look(shrink=ask_for_shrink())
@@ -695,31 +689,32 @@ def main():
                     pool, count * 2, report, look,
                 )
             except Problem as problem:
-                print(f"\n  沒有完成：{problem}")
+                print(f"\n  {say('failed', problem=problem)}")
                 failed["n"] += 1
                 continue
             if is_new:
                 character = measured
                 characters.append(character)
                 save_characters(characters)
-                print(f"  已記住「{character['name']}」的大小和位置，下次直接選這個角色。")
-    print(f"\n全部結束：成功 {len(paths) - failed['n']} 支，失敗 {failed['n']} 支。")
+                print(f"  {say('remembered', character=character['name'])}")
+    print(f"\n{say('all_done', good=len(paths) - failed['n'], bad=failed['n'])}")
     return 1 if failed else 0
 
 
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="replace")
+    use_chosen_language()
     try:
         code = run_for_program(sys.argv[1:]) if "--events" in sys.argv[1:2] else main()
     except Problem as problem:
-        print(f"\n沒有完成：{problem}")
+        print(f"\n{say('failed', problem=problem)}")
         code = 1
     except (KeyboardInterrupt, EOFError):
-        print("\n已取消。")
+        print(f"\n{say('cancelled')}")
         code = 1
     except Exception:
         traceback.print_exc()
-        print("\n工具出錯了。請把上面的文字截圖給 Claude。")
+        print(f"\n{say('crashed')}")
         code = 1
     sys.exit(code)
