@@ -11,8 +11,8 @@ Language
 - Used with desk-pet, the tool follows the language of desk-pet.
 
 With desk-pet (the easiest way)
-1. Extract the whole folder, for example to E:\Code\green-screen-tool. Do not run it inside
-   the zip.
+1. Extract the whole folder to any place you like, such as your Documents folder. Do not run
+   it inside the zip.
 2. Right-click the pet and choose "New character...", or "Add action..." with a green-screen
    MP4. "Add action..." also takes green-screen PNG files: choose any one in the folder, then
    the first and the last picture.
@@ -74,8 +74,8 @@ Updating the tool
   https://github.com/Blex01000001/png-green-screen-tool/releases/latest
 
 On its own
-1. Extract the whole folder, for example to E:\Code\green-screen-tool. Do not run it inside
-   the zip.
+1. Extract the whole folder to any place you like, such as your Documents folder. Do not run
+   it inside the zip.
 2. Drop green-screen videos on remove-green.bat. You can drop several at once, but they have to
    show the same character.
 3. Type the number of the character, then by how many pixels the edge should shrink, or just
