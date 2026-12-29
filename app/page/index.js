@@ -216,6 +216,7 @@ async function addFolders(reading) {
     return;
   }
   const problems = [];
+  const added = [];
   find('add-problem').textContent = '';
   openTab('combine');
   try {
@@ -224,7 +225,7 @@ async function addFolders(reading) {
     if (folders.length === 0) problems.push(say('noPictures'));
     for (const folder of folders) {
       try {
-        addClip(await readClip(folder));
+        added.push(addClip(await readClip(folder)));
       } catch (error) {
         console.error(error);
         problems.push(say('damagedFolder', folder.name));
@@ -236,6 +237,7 @@ async function addFolders(reading) {
   }
   find('add-problem').textContent = problems.join('');
   update();
+  if (added.length > 0) preview.playFrom(added[0]);
 }
 
 // ---------- everything that depends on the choices ----------

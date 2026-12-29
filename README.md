@@ -94,8 +94,9 @@ tab are always needed.
 
 The timeline shows the folders and the covered areas. Click it to go to a picture, and
 drag a folder to change the order. The mouse wheel moves the sliders and the timeline by
-one picture. Space plays and stops. Over the preview, the wheel makes the picture larger
-and dragging moves it. While a brush is in use, the middle mouse button does.
+one picture. The preview starts to play when folders are added, and Space plays and stops.
+Over the preview, the wheel makes the picture larger and dragging moves it. While a brush
+is in use, the middle mouse button does.
 
 Everything is saved while you work, in the folder `records` of the tool. **Projects…**
 opens an earlier video again. The pictures are not copied, so keep their folders. Chrome

@@ -105,6 +105,14 @@ export class Preview {
     this.showIndex(this.#index);
   }
 
+  /** Plays from the first picture of this folder. A single picture just stays in view. */
+  playFrom(clip) {
+    const index = this.#frames.findIndex((frame) => frame.clip === clip);
+    if (index < 0) return;
+    this.showIndex(index);
+    if (this.#frames.length > 1) this.#play();
+  }
+
   /** Plays or stops. */
   toggle() {
     if (this.#frames.length === 0) return;
