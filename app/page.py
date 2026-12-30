@@ -89,6 +89,9 @@ class Body:
     def request(self):
         line = self.stream.readline(self.left)
         self.left -= len(line)
+        if not line.endswith(b"\n"):
+            # the page was closed or loaded again
+            raise Cancelled
         return json.loads(line)
 
     def picture(self, listed):

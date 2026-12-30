@@ -48,8 +48,8 @@ PNG Video Editor (joins folders of PNG files into one video, without desk-pet)
    Export:     Choose the frames per second and a file name, then press "Export video". The
                video is saved in the download folder of the browser.
 3. The timeline at the bottom shows the whole video. Click it to go to a frame, and drag a
-   folder to change the order. Space plays and pauses. The mouse wheel over the preview zooms,
-   and dragging moves the picture.
+   folder to change the order. The preview starts to play when folders are added, and Space
+   plays and pauses. The mouse wheel over the preview zooms, and dragging moves the picture.
 4. Everything is saved automatically. "Projects..." opens an earlier video again.
    The exported video holds its project as well: drop it on the page to go on editing. The
    project has the names of the folders and pictures in it. If others should not see them,
