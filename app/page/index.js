@@ -1,3 +1,4 @@
+import { Fades } from './fades.js';
 import { canPick, droppedFolders, foldersOf, pickFolders, readClip } from './folders.js';
 import { Patches } from './patches.js';
 import { Preview } from './preview.js';
@@ -29,7 +30,16 @@ const patches = new Patches({
   },
   showPicture: (index) => preview.showIndex(index),
   backgroundOf: (clip) => greens.get(clip && chosen(clip)?.[0])?.color,
-  onRender: () => timeline.setPatches(patches.bars),
+  onRender: () => showBars(),
+});
+const fades = new Fades({
+  onChange: () => {
+    find('save').hidden = true;
+    records.changed();
+    showBars();
+    preview.refresh();
+  },
+  showPicture: (index) => preview.showIndex(index),
 });
 const timeline = new Timeline({
   onSeek: (index) => preview.showIndex(index),
@@ -41,9 +51,10 @@ const timeline = new Timeline({
   canMove: () => !isExporting,
 });
 let currentClip;
-const preview = new Preview(look, patches, (index, frame) => {
+const preview = new Preview(look, patches, fades, (index, frame) => {
   const clip = frame?.clip;
   timeline.setIndex(index);
+  fades.showIndex(index);
   if (clip) showInFolder(clip, clip.pictures.indexOf(frame.picture) + 1);
   if (clip === currentClip) return;
   currentClip = clip;
@@ -59,6 +70,10 @@ const greens = new WeakMap();
 
 const isKeyed = () => find('keyed').checked;
 const kind = () => (isKeyed() ? 'webm' : 'mp4');
+
+function showBars() {
+  timeline.setPatches([...patches.bars, ...(isKeyed() ? fades.bars : [])]);
+}
 
 // ---------- folders ----------
 
@@ -278,6 +293,7 @@ function update(clip, end) {
   find('summary').textContent = clips.length > 0 ? say('summary', frames.length, seconds) : '';
   find('save').hidden = true;
   find('look').hidden = !isKeyed();
+  find('fading').hidden = !isKeyed();
   find('backdrops').hidden = !isKeyed();
   find('views').hidden = !isKeyed();
   find('patch-green-text').textContent = say(isKeyed() ? 'fillGreen' : 'fillBackground');
@@ -286,6 +302,7 @@ function update(clip, end) {
   records.changed();
   showGreen();
   timeline.set(frames, rate);
+  fades.set(frames);
   patches.set(frames, isKeyed());
   preview.set(frames, rate, isKeyed());
   const shown = parts.find((part) => part.clip === clip)?.pictures?.at(end);
@@ -367,6 +384,7 @@ function readRecord() {
         files: clip.pictures.map(({ file }) => file.name),
       })),
       patches: patches.toRecord(clips),
+      fades: fades.toRecord(clips),
     },
     sources: clips.map(({ id, source }) => [id, source]),
   };
@@ -403,6 +421,8 @@ async function openRecord(record, folders) {
     if (!isSame) problems.push(say('changedFolder', clip.name));
   });
   patches.fromRecord(record?.patches ?? [], opened, numberIn);
+  // Records of earlier versions do not have it.
+  fades.fromRecord(record?.fades ?? [], opened, numberIn);
   look.values = record?.look ?? {};
   find('keyed').checked = record?.keyed ?? false;
   find('rate').value = record?.rate ?? 24;
@@ -421,6 +441,7 @@ const records = new Records({ read: readRecord, open: openRecord });
 function translate() {
   fillTexts();
   look.translate();
+  fades.render();
   clips.forEach(translateClip);
   records.translate();
   // told in the other language
@@ -530,11 +551,14 @@ async function showProgress(total) {
 async function exportVideo() {
   const parts = clips.map((clip) => ({ name: clip.name, pictures: chosen(clip) }));
   const pictures = parts.flatMap((part) => part.pictures);
+  // They are sent once more in front of the others.
+  const fading = isKeyed() ? fades.values : { listed: [], pictures: [] };
   const request = {
     kind: kind(),
     rate: find('rate').valueAsNumber,
     look: look.values,
     patches: patches.values,
+    fades: fading.listed,
     clips: parts.map((part) => ({
       name: part.name,
       pictures: part.pictures.map(({ file }) => ({ name: file.name, size: file.size })),
@@ -551,7 +575,7 @@ async function exportVideo() {
   let text;
   let isProblem = false;
   try {
-    const response = await send('/export', body(request, pictures));
+    const response = await send('/export', body(request, [...fading.pictures, ...pictures]));
     const result = await response.json();
     if (response.ok) {
       save.href = result.url;

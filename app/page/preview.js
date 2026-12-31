@@ -17,6 +17,7 @@ const find = (id) => document.getElementById(id);
 export class Preview {
   #look;
   #patches;
+  #fades;
   #onFrame;
   #canvas = find('picture');
   #frames = [];
@@ -37,9 +38,10 @@ export class Preview {
   /** What the program finished and the canvas shows: `picture`, `isKeyed`. Null for a plain picture. */
   #finished = null;
 
-  constructor(look, patches, onFrame) {
+  constructor(look, patches, fades, onFrame) {
     this.#look = look;
     this.#patches = patches;
+    this.#fades = fades;
     this.#onFrame = onFrame;
     find('play').addEventListener('click', () => this.toggle());
     find('position').addEventListener('input', ({ target }) => {
@@ -249,6 +251,12 @@ export class Preview {
         patches: this.#patches.at(index),
         pictures: pictures.map(({ file }) => ({ name: file.name, size: file.size })),
       };
+      const fading = isKeyed ? this.#fades.at(index) : null;
+      if (fading?.listed.length > 0) {
+        request.fades = fading.listed;
+        request.allPatches = this.#patches.values;
+        pictures.push(...fading.pictures);
+      }
       const response = await send('/preview', body(request, pictures), signal);
       if (!response.ok) {
         const { problem } = await response.json();

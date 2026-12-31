@@ -45,6 +45,9 @@ PNG Video Editor (joins folders of PNG files into one video, without desk-pet)
                "Restore brush" where you painted too far. Drag with the middle mouse button to
                move an enlarged picture.
                While "Remove green screen" is off, these places get the color of the background.
+               An item that slowly fades in mixes with the green. Go to the last frame before it
+               appears and press "+ Fading item", then go to the first frame where it is solid
+               and press "Use this one". The item must not move while it fades.
    Export:     Choose the frames per second and a file name, then press "Export video". The
                video is saved in the download folder of the browser.
 3. The timeline at the bottom shows the whole video. Click it to go to a frame, and drag a

@@ -247,6 +247,35 @@ const TEXTS = {
     'Raise it when the edge looks green, lower it when its colors look wrong.',
   ],
 
+  // what fades in or out
+  fades: ['淡入物品', 'Fading items'],
+  addFade: ['＋ 淡入物品', '+ Fading item'],
+  addFadeHint: [
+    '先移到物品出現前的最後一張，再按這裡',
+    'First go to the last frame before the item appears, then press this',
+  ],
+  fadesHint: [
+    '物品慢慢出現在綠幕前時，半透明的地方會混到綠色。選好出現前和完全實心的兩張，就會用實心時的顏色去背。物品淡入時要固定不動。',
+    'An item that slowly appears over the green screen mixes with the green. Choose the frame before it appears and the first solid one, and it is cut out in its solid colors. It must not move while it fades.',
+  ],
+  fadeKind: ['淡入或淡出', 'In or out'],
+  fadeIn: ['淡入', 'Fades in'],
+  fadeOut: ['淡出', 'Fades out'],
+  beforeFadeIn: ['出現前的最後一張', 'Last frame without it'],
+  afterFadeIn: ['完全實心的第一張', 'First solid frame'],
+  beforeFadeOut: ['完全實心的最後一張', 'Last solid frame'],
+  afterFadeOut: ['消失後的第一張', 'First frame without it'],
+  useThis: ['用這一張', 'Use this one'],
+  fadeNeedsEnd: [
+    (end) => `移到「${end}」，再按它的「用這一張」。`,
+    (end) => `Go to the "${end}" and press its "Use this one".`,
+  ],
+  fadeWrongOrder: [
+    '第二張要在第一張後面。',
+    'The second frame has to come after the first.',
+  ],
+  fadeUnused: ['影片沒有用到這些圖片。', 'The video does not use these frames.'],
+
   // making the video
   rateBefore: ['每秒', ''],
   rateAfter: ['張', 'frames per second'],
