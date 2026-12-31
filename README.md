@@ -89,6 +89,7 @@ tab are always needed.
    around it, also when it moves. **Brush** paints over what a click does not catch, in the
    picture in view only, and **Restore brush** brings back what was painted by mistake. While the
    green screen is kept, these places get the color of the background instead.
+   **+ Fading item** keeps the colors of something that [fades in or out](#items-that-fade-in).
 4. **Export**: set the pictures per second, 24 unless you change it, and a file name. Press
    **Export video**. The browser saves the video in its download folder.
 
@@ -115,6 +116,21 @@ your choice.
 
 All pictures have to be the same size, which the video keeps. When the width or height
 is odd, the last column or row of pixels is left out.
+
+### Items that fade in
+
+While an item slowly appears over the green screen, it is mixed with the green, so a red chair
+looks olive. Once it is solid, its true colors can be seen. **+ Fading item** on the
+**Background** tab takes them from there and only measures how much of the item is there in
+each picture:
+
+1. Go to the last picture before the item appears and press **+ Fading item**.
+2. Go to the first picture where it is completely solid and press **Use this one** beside
+   **First solid frame**.
+
+Choose **Fades out** for an item that disappears. The item has to stay at its place while it
+fades, must not be green, and needs some pictures where it is solid. Something that is always
+see-through, such as a glass, has none, so this does not help there.
 
 ## Settings for removing the background
 
@@ -146,6 +162,7 @@ was measured, where it is cut off. It does not notice flaws in the video itself.
 | File | What it does |
 | --- | --- |
 | `app/keyer.py` | Cuts the character out of one frame |
+| `app/fade.py` | Keeps the colors of things that fade in or out |
 | `app/main.py` | Reads and writes videos, measures characters, talks to a person or a program |
 | `app/page.py` | Serves the page for joining folders, to this computer only, and makes its videos |
 | `app/page/` | The page itself |
@@ -177,7 +194,7 @@ updating.
 A folder for trying out a pull request has its number in `app/trial.json`, such as
 `{"pull": 12}`. It updates itself once that pull request is merged or closed.
 
-`python -m unittest discover test` tests the updates.
+`python -m unittest discover test` tests the updates and the items that fade in.
 
 To run the code with another Python, install the three packages and set
 `KEYER_FFMPEG` to the path of an FFmpeg with libvpx and libx264.

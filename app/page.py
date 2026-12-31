@@ -10,6 +10,7 @@ if __name__ == "__main__":
     # Ctrl+C just ends the program while it loads.
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
+import hashlib
 import http.client
 import io
 import json
@@ -23,7 +24,7 @@ import threading
 import time
 import traceback
 import webbrowser
-from collections import deque
+from collections import OrderedDict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -31,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np
 from PIL import Image
 
+import fade
 import keyer
 import lock
 from main import QUIET, Problem, new_pool, read_color, read_look, read_patches, workers, writer
@@ -44,7 +46,7 @@ FILES = {
     **{
         f"/{name}": (name, "text/javascript; charset=utf-8")
         for name in (
-            "index.js", "folders.js", "look.js", "patches.js", "preview.js", "records.js", "server.js",
+            "index.js", "fades.js", "folders.js", "look.js", "patches.js", "preview.js", "records.js", "server.js",
             "sources.js", "texts.js", "timeline.js", "wheel.js",
         )
     },
@@ -95,12 +97,7 @@ class Body:
         return json.loads(line)
 
     def picture(self, listed):
-        data = self.read(int(listed["size"]))
-        try:
-            with Image.open(io.BytesIO(data), formats=["PNG"]) as picture:
-                return np.asarray(picture.convert("RGB"))
-        except (OSError, ValueError, SyntaxError) as error:
-            raise Problem(say("picture_damaged", name=listed["name"])) from error
+        return decoded(self.read(int(listed["size"])), listed["name"])
 
     def skip(self):
         """A browser shows an answer only after it has sent everything."""
@@ -109,6 +106,14 @@ class Body:
             if not data:
                 break
             self.left -= len(data)
+
+
+def decoded(data, name):
+    try:
+        with Image.open(io.BytesIO(data), formats=["PNG"]) as picture:
+            return np.asarray(picture.convert("RGB"))
+    except (OSError, ValueError, SyntaxError) as error:
+        raise Problem(say("picture_damaged", name=name)) from error
 
 
 # ---------- work ----------
@@ -131,11 +136,70 @@ def green_of(frame, clip):
     return background
 
 
-def cut_out(frame, background, look):
-    """The whole frame without its background, in its own size, and how see-through it is inside."""
+def cut_out(frame, background, look, behind=()):
+    """The whole frame without its background, in its own size, and how see-through it is inside.
+
+    `behind` has what fades in or out in this frame: each thing, and the finished picture of it.
+    """
+    shares = []
+    for thing, _ in behind:
+        frame, share = fade.without(frame, thing)
+        shares.append(share)
     h, w = frame.shape[:2]
     picture, _, faint = keyer.cut_out(frame, background, (0, 0, w, h), (w, h), look)
+    for (_, finished), share in zip(behind, shares):
+        picture = fade.put_behind(picture, finished, share)
     return picture, faint
+
+
+class Things:
+    """Finds what fades in or out. It takes some seconds, so the last ones are kept."""
+
+    KEPT = 4
+
+    def __init__(self):
+        self.found = OrderedDict()
+        self.lock = threading.Lock()
+
+    def read(self, body, listed, patches):
+        """Finds the thing in the pictures that follow, which come in the order of the list."""
+        before, fading, solid = [listed["before"]], listed["fading"], listed["solid"]
+        pictures = [(each, body.read(int(each["size"]))) for each in (*before, *fading, *solid)]
+        digest = hashlib.sha256(repr((len(fading), len(solid), patches)).encode())
+        for each, data in pictures:
+            digest.update(repr((each["number"], len(data))).encode())
+            digest.update(data)
+        key = digest.digest()
+        # While the page waits for one, it may already ask for the same one again.
+        with self.lock:
+            if key not in self.found:
+                self.found[key] = self._find(pictures, len(fading), patches)
+            self.found.move_to_end(key)
+            while len(self.found) > self.KEPT:
+                self.found.popitem(last=False)
+            return self.found[key]
+
+    def _find(self, pictures, fading, patches):
+        frames, background = [], None
+        for each, data in pictures:
+            frame = decoded(data, each["name"])
+            if background is None:
+                background = green_of(frame, each["name"])
+            frame = even(keyer.covered(frame, patches, int(each["number"]), background))
+            if frames and frame.shape != frames[0].shape:
+                raise Problem(say("nothing_fades"))
+            frames.append(frame)
+        thing = fade.find(frames[0], frames[1 : fading + 1], frames[fading + 1 :], background)
+        if thing is None:
+            raise Problem(say("nothing_fades"))
+        return thing
+
+
+things = Things()
+
+
+def with_finished(thing, look):
+    return thing, cut_out(thing.solid, thing.background, look)[0]
 
 
 def mp4_writer(path, size, rate):
@@ -195,7 +259,7 @@ class Export:
             self.busy.release()
 
     def _frames(self, body, clips, is_keyed, patches):
-        """All pictures in order, each with the background of its folder when that is needed."""
+        """All pictures in order, with their numbers and, when needed, the background of the folder."""
         first, number = None, 0
         for clip in clips:
             background = None
@@ -215,13 +279,14 @@ class Export:
                 elif patches and background is None:
                     background, _ = keyer.background_of(frame)
                 number += 1
-                yield even(keyer.covered(frame, patches, number, background)), background
+                yield number, even(keyer.covered(frame, patches, number, background)), background
 
-    def _cut(self, frames, look):
+    def _cut(self, frames, look, fades):
         """Cuts out several frames at once, with only a few in memory."""
         waiting = deque()
-        for frame, background in frames:
-            waiting.append(self.pool.apply_async(cut_out, (frame, background, look)))
+        for number, frame, background in frames:
+            behind = [found for first, last, found in fades if first < number < last]
+            waiting.append(self.pool.apply_async(cut_out, (frame, background, look, behind)))
             if len(waiting) >= self.ahead:
                 yield waiting.popleft().get()
         while waiting:
@@ -233,11 +298,18 @@ class Export:
         if f".{kind}" not in KINDS or not 1 <= rate <= MAX_RATE:
             raise ValueError("unknown kind or rate")
         is_keyed = kind == "webm"
-        frames = self._frames(body, clips, is_keyed, read_patches(request))
+        patches = read_patches(request)
+        frames = self._frames(body, clips, is_keyed, patches)
         if is_keyed:
-            pictures = self._cut(frames, read_look(request["look"]))
+            look = read_look(request["look"])
+            # Their pictures come first, because the solid ones are needed before their turn.
+            fades = [
+                (int(each["first"]), int(each["last"]), with_finished(things.read(body, each, patches), look))
+                for each in request.get("fades", ())
+            ]
+            pictures = self._cut(frames, look, fades)
         else:
-            pictures = ((frame, 0.0) for frame, _ in frames)
+            pictures = ((frame, 0.0) for _, frame, _ in frames)
 
         name = f"{secrets.token_hex(16)}.{kind}"
         try:
@@ -282,7 +354,8 @@ class Export:
 def preview(body):
     """One finished frame as PNG. The first picture of its folder gives the background.
 
-    With "keyed": false, only the patches are applied.
+    With "keyed": false, only the patches are applied. "fades" lists what fades in or out in this
+    frame. The pictures of it follow, and "allPatches" are for those.
     """
     request = body.request()
     first, wanted = (body.picture(listed) for listed in request["pictures"])
@@ -290,7 +363,12 @@ def preview(body):
     background = green_of(first, request["name"]) if is_keyed else keyer.background_of(first)[0]
     wanted = even(keyer.covered(wanted, read_patches(request), 1, background))
     if is_keyed:
-        picture, _ = cut_out(wanted, background, read_look(request["look"]))
+        look, fades = read_look(request["look"]), request.get("fades")
+        behind = []
+        if fades:
+            patches = read_patches({"patches": request["allPatches"]})
+            behind = [with_finished(things.read(body, each, patches), look) for each in fades]
+        picture, _ = cut_out(wanted, background, look, behind)
     else:
         picture = wanted
     data = io.BytesIO()
@@ -383,6 +461,13 @@ def checked_record(record):
         if not all(isinstance(text, str) for text in (clip["id"], clip["name"], *clip["files"])):
             raise ValueError("not a name")
     read_look(record["look"])
+    for each in record.get("fades", ()):
+        if type(each["out"]) is not bool:
+            raise ValueError("neither in nor out")
+        for end in (each["start"], each["end"]):
+            if end is not None:
+                numbers([end["number"]])
+                clips[end["clip"]]
     for patch in record["patches"]:
         if patch["color"] is not None:
             numbers(patch["color"])

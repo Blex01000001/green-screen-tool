@@ -77,6 +77,11 @@ TEXTS = {
     "right": ("右", "right"),
     "top": ("上", "top"),
     "bottom": ("下", "bottom"),
+    "nothing_fades": (
+        "找不到淡入或淡出的物品。請檢查「淡入物品」選的兩張圖片：一張完全沒有物品，一張物品完全實心。",
+        "Nothing was found that fades in or out. Check the two pictures chosen for it: one without "
+        "the item, and one where all of it is solid.",
+    ),
     "greenish_character": (
         "角色身上有偏綠的顏色，那些地方可能變成半透明，請檢查一下。",
         "The character has greenish parts, which may have turned see-through. Please check them.",

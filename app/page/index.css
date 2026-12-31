@@ -1012,3 +1012,42 @@ dialog::backdrop {
     padding: 8px 0;
   }
 }
+
+.fades {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fades[hidden] {
+  display: none;
+}
+
+.fades li {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.fades header,
+.fades .end-of-fade {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.fades header {
+  justify-content: space-between;
+}
+
+.fades .end-of-fade label {
+  flex: 1;
+}
+
+.fades p {
+  margin: 0;
+}
